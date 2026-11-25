@@ -197,3 +197,74 @@ fn initialize_rejects_bad_limits() {
         assert_eq!(code, vault_err(VaultError::InvalidLimits), "case {per_tx}/{daily}");
     }
 }
+
+// ---------- deposit ----------
+
+fn ix_deposit(signer: &Pubkey, vault_config: Pubkey, treasury: Pubkey, amount: u64) -> Instruction {
+    Instruction::new_with_bytes(
+        vault::id(),
+        &vault::instruction::Deposit { amount }.data(),
+        vault::accounts::Deposit {
+            owner: *signer,
+            vault_config,
+            treasury,
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+    )
+}
+
+#[test]
+fn deposit_updates_treasury_balance() {
+    let (mut svm, owner) = setup();
+    let (vault_config, treasury) = init_default(&mut svm, &owner);
+    let start = svm.get_balance(&treasury).unwrap();
+
+    let first = LAMPORTS_PER_SOL; // 1 SOL
+    send(&mut svm, ix_deposit(&owner.pubkey(), vault_config, treasury, first), &[&owner])
+        .expect("deposit succeeds");
+    assert_eq!(svm.get_balance(&treasury).unwrap(), start + first);
+
+    svm.expire_blockhash();
+    let second = 250_000_000; // 0.25 SOL
+    send(&mut svm, ix_deposit(&owner.pubkey(), vault_config, treasury, second), &[&owner])
+        .expect("second deposit succeeds");
+    assert_eq!(svm.get_balance(&treasury).unwrap(), start + first + second);
+
+    // Treasury data is untouched by deposits.
+    let t: Treasury = read(&svm, &treasury);
+    let (_, bump) =
+        Pubkey::find_program_address(&[TREASURY_SEED, vault_config.as_ref()], &vault::id());
+    assert_eq!(t.bump, bump);
+}
+
+#[test]
+fn deposit_by_non_owner_fails() {
+    let (mut svm, owner) = setup();
+    let (vault_config, treasury) = init_default(&mut svm, &owner);
+    let before = svm.get_balance(&treasury).unwrap();
+
+    let attacker = Keypair::new();
+    svm.airdrop(&attacker.pubkey(), 2 * LAMPORTS_PER_SOL).unwrap();
+    // Attacker passes the real owner's vault accounts but signs as themselves.
+    let ix = ix_deposit(&attacker.pubkey(), vault_config, treasury, LAMPORTS_PER_SOL);
+    let code = custom_error(send(&mut svm, ix, &[&attacker]));
+    assert_eq!(
+        code,
+        anchor_lang::error::ErrorCode::ConstraintSeeds as u32,
+        "seeds [\"vault\", attacker] do not derive the owner's vault_config"
+    );
+    assert_eq!(svm.get_balance(&treasury).unwrap(), before);
+}
+
+#[test]
+fn deposit_zero_fails() {
+    let (mut svm, owner) = setup();
+    let (vault_config, treasury) = init_default(&mut svm, &owner);
+    let code = custom_error(send(
+        &mut svm,
+        ix_deposit(&owner.pubkey(), vault_config, treasury, 0),
+        &[&owner],
+    ));
+    assert_eq!(code, vault_err(VaultError::InvalidAmount));
+}

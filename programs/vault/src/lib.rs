@@ -30,4 +30,8 @@ pub mod vault {
             daily_limit,
         )
     }
+
+    pub fn deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
+        crate::instructions::deposit::handle_deposit(ctx, amount)
+    }
 }

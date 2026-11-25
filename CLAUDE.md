@@ -72,7 +72,8 @@ Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
 `agent` (Signer), `recipient` (mut), `cosigner` (Signer, isteğe bağlı), `system_program`.
 
 **Hata kodları:** `Paused`, `NotAgent`, `OverTxLimit`, `OverDailyLimit`, `CosignRequired`,
-`AllowlistFull`.
+`AllowlistFull`, `InvalidLimits` (initialize: limit 0 ya da per_tx > daily),
+`InvalidAmount` (miktar 0). Anchor'da 6000'den başlayarak bu sırayla numaralanır.
 
 **Teslim:** devnet deploy sonrası `target/idl/vault.json` ve program adresi `shared/` klasörüne
 kopyalanır. Bu isimler değişecekse önce iki geliştirici anlaşır, sonra bu dosya güncellenir.
