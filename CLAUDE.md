@@ -13,7 +13,7 @@ deterministik kurallar verir. Para zincir üstünde bir Vault programında durur
 
 | Alan | Sahibi | Klasör |
 | --- | --- | --- |
-| Vault programı (Rust + Anchor), Anchor testleri, devnet deploy | Enes | `programs/`, `tests/` |
+| Vault programı (Rust + Anchor), Anchor testleri, devnet deploy | Enes | `programs/` (testler: `programs/vault/tests/`) |
 | firewallAgent çekirdeği (TypeScript), demo siteleri, senaryolu ajan, panel (Next.js) | Beytullah | `firewall/`, `demo-sites/`, `agent/`, `app/` |
 | Paylaşılan arayüz (IDL, program adresi) | Enes yazar, Beytullah okur | `shared/` |
 
