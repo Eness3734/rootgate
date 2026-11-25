@@ -15,11 +15,19 @@ declare_id!("41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ");
 pub mod vault {
     use super::*;
 
-    pub fn initialize(ctx: Context<Initialize>) -> Result<()> {
-        crate::instructions::initialize::handle_initialize(ctx)
-    }
-
-    pub fn increment(ctx: Context<Increment>) -> Result<()> {
-        crate::instructions::increment::handle_increment(ctx)
+    pub fn initialize(
+        ctx: Context<Initialize>,
+        agent: Pubkey,
+        firewall_signer: Pubkey,
+        per_tx_limit: u64,
+        daily_limit: u64,
+    ) -> Result<()> {
+        crate::instructions::initialize::handle_initialize(
+            ctx,
+            agent,
+            firewall_signer,
+            per_tx_limit,
+            daily_limit,
+        )
     }
 }

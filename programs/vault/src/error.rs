@@ -1,9 +1,21 @@
 use anchor_lang::prelude::*;
 
 #[error_code]
-pub enum ErrorCode {
-    #[msg("Only the counter authority can update this counter")]
-    Unauthorized,
-    #[msg("Counter has reached the maximum value")]
-    CounterOverflow,
+pub enum VaultError {
+    #[msg("Vault is paused")]
+    Paused,
+    #[msg("Signer is not the registered agent")]
+    NotAgent,
+    #[msg("Amount exceeds the per-transaction limit")]
+    OverTxLimit,
+    #[msg("Amount exceeds the daily limit")]
+    OverDailyLimit,
+    #[msg("Recipient is not allowlisted; firewall or owner co-signature required")]
+    CosignRequired,
+    #[msg("Allowlist is full")]
+    AllowlistFull,
+    #[msg("Limits must be non-zero and per_tx_limit <= daily_limit")]
+    InvalidLimits,
+    #[msg("Amount must be greater than zero")]
+    InvalidAmount,
 }
