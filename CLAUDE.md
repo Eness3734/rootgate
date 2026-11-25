@@ -1,0 +1,139 @@
+# firewallAgent
+
+AI ajanlarının kullanıcı adına Solana üzerinde ödeme yaparken prompt injection ile
+kandırılmasını önleyen güvenlik katmanı. Dev3pack Solana Hackathonu projesi; demo day 28 Kasım 2026.
+
+Temel fikir: her ödemede **"bu adres nereden geldi?"** sorusu sorulur. Kararı LLM değil,
+deterministik kurallar verir. Para zincir üstünde bir Vault programında durur.
+
+> Bu dosya hem Claude Code (CLAUDE.md) hem Gemini CLI (GEMINI.md → `@./CLAUDE.md`) tarafından
+> okunur. Tek kaynak burasıdır; kural değişirse sadece bu dosya güncellenir.
+
+## Ekip ve sahiplik
+
+| Alan | Sahibi | Klasör |
+| --- | --- | --- |
+| Vault programı (Rust + Anchor), Anchor testleri, devnet deploy | Enes | `programs/`, `tests/` |
+| firewallAgent çekirdeği (TypeScript), demo siteleri, senaryolu ajan, panel (Next.js) | Beytullah | `firewall/`, `demo-sites/`, `agent/`, `app/` |
+| Paylaşılan arayüz (IDL, program adresi) | Enes yazar, Beytullah okur | `shared/` |
+
+Bir oturumda sadece sahibi olunan klasörde değişiklik yap. Başka klasöre dokunmak
+gerekiyorsa önce sor.
+
+## Fazlar
+
+1. **Vault programı** — `initialize`, `deposit`, `add_allowed`, `set_paused`, `pay` + testler  ← ŞU ANKİ FAZ (Enes)
+2. **firewallAgent çekirdeği** — kaynak kaydı + kural motoru + işlem oluşturucu + hazır işlem çözümleyici (Beytullah, paralel)
+3. **Demo siteleri** — sahte satıcı (402 + `payTo`) ve gizli talimatlı saldırgan sayfası (Beytullah)
+4. **Senaryolu ajan** — LLM yok, sabit adımlı script (birlikte)
+5. **Panel** — Next.js tek sayfa, kararlar + cüzdan imzasıyla onay (Beytullah)
+6. Sonra (sunumda "gelecek özellik"): Firecrawl, Supabase, ElevenLabs, USDC/x402, simülasyon,
+   gecikmeli ödeme, Solana Mobile
+
+Sadece "şu anki faz"ın işini yap; sonraki fazlara ait özellikleri eklemeden önce sor.
+
+## Mimari kararlar (değiştirme, önce sor)
+
+- **Ajan işlem oluşturmaz, niyet bildirir.** İşlemi her zaman firewallAgent kurar.
+- **Ajanın imza anahtarı LLM'de değil**, firewallAgent'ın imza servisinde durur.
+- **Para Vault'ta durur.** Her ödeme Vault'un `pay` talimatıyla yapılır.
+- **Satıcının hazır işlemi asla olduğu gibi imzalanmaz.** İçinden ödeme niyeti (alıcı, miktar)
+  çıkarılır, ödeme Vault üzerinden yapılır. İzinli talimatlar: System Transfer (niyet olarak),
+  ComputeBudget. Reddedilenler: AdvanceNonceAccount (durable nonce), Assign, bilinmeyen program,
+  address lookup table kullanan v0 işlem.
+- **Varsayılan red:** tanınmayan her şey reddedilir.
+- **MVP sadece native SOL.** SPL token / USDC yok.
+
+### Kaynak sınıfları
+
+| Adresin kaynağı | Karar |
+| --- | --- |
+| Kullanıcının adres defteri | Geçir (limit dahilinde) |
+| Kullanıcının kendi talimatında açıkça yazdığı adres | Geçir (limit dahilinde) |
+| Satın alınan hizmetin kendi 402 yanıtındaki `payTo` (aynı domain) | Geçir (limit dahilinde) |
+| Sayfa metni, yorum, başka domain, API cevabı | Kullanıcı onayı iste |
+| Hiçbir kayıtta yok (AI üretmiş/değiştirmiş) | Reddet |
+
+- Adres eşleşmesi **birebir** ve büyük/küçük harf duyarlı. Kısaltılmış (`7xKX…9fPq`),
+  parçalanmış ya da değiştirilmiş adres eşleşmez → reddet. (Address poisoning'e karşı.)
+- Aynı adres birden fazla kaynakta varsa en güvenilir kaynak geçerli; gerekçede hepsi gösterilir.
+- Her karar gerekçesiyle kaydedilir: `{ decision: 'allow' | 'approve' | 'deny', rule, reason }`.
+- Kullanıcı onayı ajanın sohbetinden değil, panelden cüzdan imzasıyla verilir.
+
+## Entegrasyon sözleşmesi
+
+**Niyet (ajan → firewallAgent):**
+```json
+{ "to": "<adres>", "amountLamports": "100000000", "sourceRef": "src_3", "note": "..." }
+```
+Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
+
+**Vault `pay(amount: u64)` hesapları:** `vault_config` (PDA, mut), `treasury` (PDA, mut),
+`agent` (Signer), `recipient` (mut), `cosigner` (Signer, isteğe bağlı), `system_program`.
+
+**Hata kodları:** `Paused`, `NotAgent`, `OverTxLimit`, `OverDailyLimit`, `CosignRequired`,
+`AllowlistFull`.
+
+**Teslim:** devnet deploy sonrası `target/idl/vault.json` ve program adresi `shared/` klasörüne
+kopyalanır. Bu isimler değişecekse önce iki geliştirici anlaşır, sonra bu dosya güncellenir.
+
+## Vault programı (Faz 1)
+
+**Roller:** owner (sahip), agent (sadece `pay`), firewall signer (yabancı adrese ek imza).
+
+**Hesaplar:**
+- `VaultConfig` PDA — seeds: `["vault", owner]` — owner, agent, firewall_signer,
+  per_tx_limit, daily_limit, spent_today, day_start, paused, allowlist (en fazla 10), bump
+- `Treasury` PDA — seeds: `["treasury", vault_config]` — SOL burada tutulur
+
+**Talimatlar:** `initialize`, `deposit`, `add_allowed`, `remove_allowed`, `set_paused`, `pay`.
+
+**`pay` kontrolleri (bu sırayla):**
+1. `paused` ise reddet → `Paused`
+2. İmzalayan kayıtlı agent mı (`has_one`) → `NotAgent`
+3. `amount <= per_tx_limit` → `OverTxLimit`
+4. 24 saat geçtiyse günlük sayacı sıfırla (`Clock::get()`)
+5. `spent_today + amount <= daily_limit`, `checked_add` ile → `OverDailyLimit`
+6. Alıcı allowlist'te değilse firewall signer **veya** owner ek imzası şart → `CosignRequired`
+7. SOL'ü Treasury'den gönder, sayacı güncelle
+
+Her kural için ayrı test: bir başarılı ödeme + her hata kodu + bypass testi (ajan, ek imzasız,
+izinli olmayan adrese ödeme dener → `CosignRequired`).
+
+## Solana / Anchor kuralları
+
+- **Sadece localnet ve devnet.** Mainnet'e asla deploy etme, mainnet RPC kullanma.
+- Kurulu sürümler: Anchor CLI 1.1.2, Solana CLI 3.1.x, Rust 1.100, Node 24.
+  Sürüm farkı olan bir API'den emin değilsen Solana MCP'ye (`solana-mcp-server`) veya
+  `solana-dev` skill'ine danış; tahmin etme.
+- Hesap doğrulamalarını Anchor constraint'leriyle yap: `has_one`, `seeds` + `bump`, `Signer`, `mut`.
+  Bump'ları hesapta sakla.
+- Aritmetikte her zaman `checked_add` / `checked_sub`.
+- Zamanı `Clock::get()` ile oku; istemciden gelen zamana güvenme.
+- PDA'dan SOL çıkarma yöntemini (signer seeds ya da lamport taşıma) Solana MCP'ye sorarak seç.
+- Deploy sonrası `anchor keys sync` ile program adresini eşitle.
+- İstemci tarafında `@solana/kit` kullan (eski `@solana/web3.js` v1 değil).
+- Adres doğrulamayı regex'e bırakma; adayları `@solana/kit` ile adres olarak doğrula.
+
+## Güvenlik ve gizli bilgiler
+
+- Keypair, seed phrase ve API anahtarlarını **asla** koda, loga, commit'e veya sohbete yazma.
+- Test keypair'leri `keys/` klasöründe (gitignore'da).
+- README'de ve kodda "bu sistem kandırılamaz" gibi iddialar yazma. README'nin başında:
+  "Devnet prototipi. Denetlenmedi. Gerçek parayla kullanmayın."
+
+## Ortam
+
+- Windows + WSL (Ubuntu). Tüm komutlar WSL içinde, proje `~/firewall-agent` altında.
+- Komutlar: `anchor build`, `anchor test`, `anchor deploy --provider.cluster devnet`.
+- Devnet SOL: `solana airdrop 2` veya faucet.solana.com.
+
+## Çalışma şekli
+
+- Önce kısa bir plan sun, onay al, sonra küçük adımlarla kodla.
+- Her adımdan sonra build + test çalıştır; kırmızı test bırakma.
+- **Bu projede öğreniyoruz.** Rust/Anchor/Solana'da yeni bir kavram (ownership, `Result`,
+  macro, PDA, constraint, lamport, durable nonce) geçtiğinde Türkçe, kısa bir açıklama ekle.
+  Bir parça ancak sahibi onu diğerine notsuz anlatabildiğinde "bitti" sayılır.
+- Benimle Türkçe konuş. Kod, değişken adları ve commit mesajları İngilizce.
+- Kapsam dışı bir şey gerekli görünüyorsa yapmadan önce sor.
