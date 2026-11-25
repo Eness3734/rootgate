@@ -34,4 +34,16 @@ pub mod vault {
     pub fn deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
         crate::instructions::deposit::handle_deposit(ctx, amount)
     }
+
+    pub fn add_allowed(ctx: Context<OwnerOnly>, address: Pubkey) -> Result<()> {
+        crate::instructions::admin::handle_add_allowed(ctx, address)
+    }
+
+    pub fn remove_allowed(ctx: Context<OwnerOnly>, address: Pubkey) -> Result<()> {
+        crate::instructions::admin::handle_remove_allowed(ctx, address)
+    }
+
+    pub fn set_paused(ctx: Context<OwnerOnly>, paused: bool) -> Result<()> {
+        crate::instructions::admin::handle_set_paused(ctx, paused)
+    }
 }

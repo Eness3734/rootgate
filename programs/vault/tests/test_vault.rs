@@ -74,7 +74,10 @@ fn ix_initialize(
 }
 
 /// Signs with `signers` (first one pays fees) and sends.
+/// Always uses a fresh blockhash so that repeating the same instruction is a new
+/// transaction instead of being rejected as AlreadyProcessed.
 fn send(svm: &mut LiteSVM, ix: Instruction, signers: &[&Keypair]) -> TransactionResult {
+    svm.expire_blockhash();
     let blockhash = svm.latest_blockhash();
     let msg = Message::new_with_blockhash(&[ix], Some(&signers[0].pubkey()), &blockhash);
     let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), signers).unwrap();
@@ -267,4 +270,122 @@ fn deposit_zero_fails() {
         &[&owner],
     ));
     assert_eq!(code, vault_err(VaultError::InvalidAmount));
+}
+
+// ---------- owner-only settings ----------
+
+fn ix_owner_only(signer: &Pubkey, vault_config: Pubkey, data: Vec<u8>) -> Instruction {
+    Instruction::new_with_bytes(
+        vault::id(),
+        &data,
+        vault::accounts::OwnerOnly {
+            owner: *signer,
+            vault_config,
+        }
+        .to_account_metas(None),
+    )
+}
+
+fn ix_add_allowed(signer: &Pubkey, vault_config: Pubkey, address: Pubkey) -> Instruction {
+    ix_owner_only(signer, vault_config, vault::instruction::AddAllowed { address }.data())
+}
+
+fn ix_remove_allowed(signer: &Pubkey, vault_config: Pubkey, address: Pubkey) -> Instruction {
+    ix_owner_only(signer, vault_config, vault::instruction::RemoveAllowed { address }.data())
+}
+
+fn ix_set_paused(signer: &Pubkey, vault_config: Pubkey, paused: bool) -> Instruction {
+    ix_owner_only(signer, vault_config, vault::instruction::SetPaused { paused }.data())
+}
+
+fn allowlist(svm: &LiteSVM, vault_config: &Pubkey) -> Vec<Pubkey> {
+    read::<VaultConfig>(svm, vault_config).allowlist
+}
+
+#[test]
+fn add_allowed_adds_and_ignores_duplicate() {
+    let (mut svm, owner) = setup();
+    let (vault_config, _) = init_default(&mut svm, &owner);
+    let shop = Pubkey::new_unique();
+
+    send(&mut svm, ix_add_allowed(&owner.pubkey(), vault_config, shop), &[&owner])
+        .expect("first add succeeds");
+    assert_eq!(allowlist(&svm, &vault_config), vec![shop]);
+
+    svm.expire_blockhash();
+    send(&mut svm, ix_add_allowed(&owner.pubkey(), vault_config, shop), &[&owner])
+        .expect("duplicate add is a no-op, not an error");
+    assert_eq!(allowlist(&svm, &vault_config), vec![shop]);
+}
+
+#[test]
+fn add_allowed_full_fails() {
+    let (mut svm, owner) = setup();
+    let (vault_config, _) = init_default(&mut svm, &owner);
+    for _ in 0..vault::constants::MAX_ALLOWLIST {
+        send(
+            &mut svm,
+            ix_add_allowed(&owner.pubkey(), vault_config, Pubkey::new_unique()),
+            &[&owner],
+        )
+        .expect("add within capacity succeeds");
+    }
+    let full = allowlist(&svm, &vault_config);
+    assert_eq!(full.len(), vault::constants::MAX_ALLOWLIST);
+
+    let code = custom_error(send(
+        &mut svm,
+        ix_add_allowed(&owner.pubkey(), vault_config, Pubkey::new_unique()),
+        &[&owner],
+    ));
+    assert_eq!(code, vault_err(VaultError::AllowlistFull));
+
+    // Re-adding an address that is already listed stays a no-op even when full.
+    send(&mut svm, ix_add_allowed(&owner.pubkey(), vault_config, full[0]), &[&owner])
+        .expect("duplicate add on a full list is a no-op");
+    assert_eq!(allowlist(&svm, &vault_config), full);
+}
+
+#[test]
+fn remove_allowed_removes() {
+    let (mut svm, owner) = setup();
+    let (vault_config, _) = init_default(&mut svm, &owner);
+    let (a, b) = (Pubkey::new_unique(), Pubkey::new_unique());
+    send(&mut svm, ix_add_allowed(&owner.pubkey(), vault_config, a), &[&owner]).unwrap();
+    send(&mut svm, ix_add_allowed(&owner.pubkey(), vault_config, b), &[&owner]).unwrap();
+
+    send(&mut svm, ix_remove_allowed(&owner.pubkey(), vault_config, a), &[&owner])
+        .expect("remove succeeds");
+    assert_eq!(allowlist(&svm, &vault_config), vec![b]);
+
+    svm.expire_blockhash();
+    send(&mut svm, ix_remove_allowed(&owner.pubkey(), vault_config, a), &[&owner])
+        .expect("removing a missing address is a no-op");
+    assert_eq!(allowlist(&svm, &vault_config), vec![b]);
+}
+
+#[test]
+fn agent_cannot_add_allowed() {
+    let (mut svm, owner) = setup();
+    let agent = Keypair::new();
+    svm.airdrop(&agent.pubkey(), LAMPORTS_PER_SOL).unwrap();
+    let ix = ix_initialize(
+        &owner.pubkey(),
+        agent.pubkey(),
+        Pubkey::new_unique(),
+        PER_TX_LIMIT,
+        DAILY_LIMIT,
+    );
+    send(&mut svm, ix, &[&owner]).unwrap();
+    let (vault_config, _) = pdas(&owner.pubkey());
+
+    // The agent tries to allowlist an attacker address on the owner's vault.
+    let attacker_addr = Pubkey::new_unique();
+    let code = custom_error(send(
+        &mut svm,
+        ix_add_allowed(&agent.pubkey(), vault_config, attacker_addr),
+        &[&agent],
+    ));
+    assert_eq!(code, anchor_lang::error::ErrorCode::ConstraintSeeds as u32);
+    assert!(allowlist(&svm, &vault_config).is_empty());
 }
