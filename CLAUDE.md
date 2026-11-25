@@ -136,5 +136,7 @@ izinli olmayan adrese ödeme dener → `CosignRequired`).
 - **Bu projede öğreniyoruz.** Rust/Anchor/Solana'da yeni bir kavram (ownership, `Result`,
   macro, PDA, constraint, lamport, durable nonce) geçtiğinde Türkçe, kısa bir açıklama ekle.
   Bir parça ancak sahibi onu diğerine notsuz anlatabildiğinde "bitti" sayılır.
+- Açıklamaları Rust sözdizimi üzerinden değil, kavram düzeyinde yap: bu talimat ne yapıyor,
+  hangi kontrol hangi saldırıyı engelliyor. Mümkünse günlük hayattan bir benzetmeyle anlat.
 - Benimle Türkçe konuş. Kod, değişken adları ve commit mesajları İngilizce.
 - Kapsam dışı bir şey gerekli görünüyorsa yapmadan önce sor.
