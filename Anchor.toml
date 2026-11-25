@@ -9,6 +9,9 @@ skip-lint = false
 [programs.localnet]
 vault = "41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ"
 
+[programs.devnet]
+vault = "41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ"
+
 [provider]
 cluster = "localnet"
 wallet = "~/.config/solana/id.json"
