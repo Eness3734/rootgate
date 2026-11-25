@@ -73,7 +73,8 @@ Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
 
 **Hata kodları:** `Paused`, `NotAgent`, `OverTxLimit`, `OverDailyLimit`, `CosignRequired`,
 `AllowlistFull`, `InvalidLimits` (initialize: limit 0 ya da per_tx > daily),
-`InvalidAmount` (miktar 0). Anchor'da 6000'den başlayarak bu sırayla numaralanır.
+`InvalidAmount` (miktar 0), `InsufficientFunds` (ödeme sonrası Treasury rent minimumunun altına
+düşer). Anchor'da 6000'den başlayarak bu sırayla numaralanır.
 
 **Teslim:** devnet deploy sonrası `target/idl/vault.json` ve program adresi `shared/` klasörüne
 kopyalanır. Bu isimler değişecekse önce iki geliştirici anlaşır, sonra bu dosya güncellenir.

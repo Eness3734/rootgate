@@ -46,4 +46,8 @@ pub mod vault {
     pub fn set_paused(ctx: Context<OwnerOnly>, paused: bool) -> Result<()> {
         crate::instructions::admin::handle_set_paused(ctx, paused)
     }
+
+    pub fn pay(ctx: Context<Pay>, amount: u64) -> Result<()> {
+        crate::instructions::pay::handle_pay(ctx, amount)
+    }
 }

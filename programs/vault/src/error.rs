@@ -18,4 +18,6 @@ pub enum VaultError {
     InvalidLimits,
     #[msg("Amount must be greater than zero")]
     InvalidAmount,
+    #[msg("Treasury would fall below its rent-exempt minimum")]
+    InsufficientFunds,
 }

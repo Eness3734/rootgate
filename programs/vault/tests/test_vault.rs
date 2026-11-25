@@ -1,6 +1,6 @@
 use {
     anchor_lang::{
-        prelude::Pubkey,
+        prelude::{Clock, Pubkey},
         solana_program::{instruction::Instruction, system_program},
         AccountDeserialize, InstructionData, ToAccountMetas,
     },
@@ -388,4 +388,290 @@ fn agent_cannot_add_allowed() {
     ));
     assert_eq!(code, anchor_lang::error::ErrorCode::ConstraintSeeds as u32);
     assert!(allowlist(&svm, &vault_config).is_empty());
+}
+
+// ---------- pay ----------
+
+const PAY: u64 = LAMPORTS_PER_SOL / 20; // 0.05 SOL
+
+/// A vault with known agent and firewall keys and 2 SOL in the treasury.
+struct Vault {
+    svm: LiteSVM,
+    owner: Keypair,
+    agent: Keypair,
+    firewall: Keypair,
+    vault_config: Pubkey,
+    treasury: Pubkey,
+}
+
+fn setup_vault_with(deposit: u64) -> Vault {
+    let (mut svm, owner) = setup();
+    let agent = Keypair::new();
+    let firewall = Keypair::new();
+    svm.airdrop(&agent.pubkey(), LAMPORTS_PER_SOL).unwrap();
+    let ix = ix_initialize(
+        &owner.pubkey(),
+        agent.pubkey(),
+        firewall.pubkey(),
+        PER_TX_LIMIT,
+        DAILY_LIMIT,
+    );
+    send(&mut svm, ix, &[&owner]).expect("initialize succeeds");
+    let (vault_config, treasury) = pdas(&owner.pubkey());
+    send(&mut svm, ix_deposit(&owner.pubkey(), vault_config, treasury, deposit), &[&owner])
+        .expect("deposit succeeds");
+    Vault { svm, owner, agent, firewall, vault_config, treasury }
+}
+
+fn setup_vault() -> Vault {
+    setup_vault_with(2 * LAMPORTS_PER_SOL)
+}
+
+impl Vault {
+    fn ix_pay(&self, agent: &Pubkey, recipient: Pubkey, cosigner: Option<Pubkey>, amount: u64) -> Instruction {
+        Instruction::new_with_bytes(
+            vault::id(),
+            &vault::instruction::Pay { amount }.data(),
+            vault::accounts::Pay {
+                vault_config: self.vault_config,
+                treasury: self.treasury,
+                agent: *agent,
+                recipient,
+                cosigner,
+                system_program: system_program::ID,
+            }
+            .to_account_metas(None),
+        )
+    }
+
+    /// Agent pays `recipient` without a co-signature.
+    fn pay(&mut self, recipient: Pubkey, amount: u64) -> TransactionResult {
+        let ix = self.ix_pay(&self.agent.pubkey(), recipient, None, amount);
+        let agent = self.agent.insecure_clone();
+        send(&mut self.svm, ix, &[&agent])
+    }
+
+    fn allow(&mut self, address: Pubkey) {
+        let ix = ix_add_allowed(&self.owner.pubkey(), self.vault_config, address);
+        let owner = self.owner.insecure_clone();
+        send(&mut self.svm, ix, &[&owner]).expect("add_allowed succeeds");
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        let ix = ix_set_paused(&self.owner.pubkey(), self.vault_config, paused);
+        let owner = self.owner.insecure_clone();
+        send(&mut self.svm, ix, &[&owner]).expect("set_paused succeeds");
+    }
+
+    fn balance(&self, address: &Pubkey) -> u64 {
+        self.svm.get_balance(address).unwrap_or(0)
+    }
+
+    fn config(&self) -> VaultConfig {
+        read(&self.svm, &self.vault_config)
+    }
+}
+
+/// Asserts `res` failed with `expected` and that no SOL left the treasury.
+fn assert_rejected(v: &Vault, res: TransactionResult, expected: VaultError, treasury_before: u64) {
+    assert_eq!(custom_error(res), vault_err(expected));
+    assert_eq!(v.balance(&v.treasury), treasury_before, "treasury unchanged");
+}
+
+#[test]
+fn set_paused_toggles() {
+    let mut v = setup_vault();
+    let shop = Pubkey::new_unique();
+    v.allow(shop);
+
+    v.set_paused(true);
+    assert!(v.config().paused);
+    let before = v.balance(&v.treasury);
+    let res = v.pay(shop, PAY);
+    assert_rejected(&v, res, VaultError::Paused, before);
+
+    v.set_paused(false);
+    assert!(!v.config().paused);
+    v.pay(shop, PAY).expect("payment works again after unpausing");
+    assert_eq!(v.balance(&shop), PAY);
+}
+
+#[test]
+fn pay_to_allowlisted_succeeds() {
+    let mut v = setup_vault();
+    let shop = Pubkey::new_unique();
+    v.allow(shop);
+    let treasury_before = v.balance(&v.treasury);
+
+    v.pay(shop, PAY).expect("allowlisted payment succeeds without co-signature");
+
+    assert_eq!(v.balance(&shop), PAY);
+    assert_eq!(v.balance(&v.treasury), treasury_before - PAY);
+    assert_eq!(v.config().spent_today, PAY);
+}
+
+#[test]
+fn pay_paused_fails() {
+    let mut v = setup_vault();
+    let shop = Pubkey::new_unique();
+    v.allow(shop);
+    v.set_paused(true);
+    let before = v.balance(&v.treasury);
+    let res = v.pay(shop, PAY);
+    assert_rejected(&v, res, VaultError::Paused, before);
+}
+
+#[test]
+fn pay_checks_paused_before_agent() {
+    let mut v = setup_vault();
+    v.set_paused(true);
+    let intruder = Keypair::new();
+    v.svm.airdrop(&intruder.pubkey(), LAMPORTS_PER_SOL).unwrap();
+    let before = v.balance(&v.treasury);
+
+    // Both rules are broken; CLAUDE.md order says Paused is reported first.
+    let ix = v.ix_pay(&intruder.pubkey(), Pubkey::new_unique(), None, PAY);
+    let res = send(&mut v.svm, ix, &[&intruder]);
+    assert_rejected(&v, res, VaultError::Paused, before);
+}
+
+#[test]
+fn pay_wrong_agent_fails() {
+    let mut v = setup_vault();
+    let shop = Pubkey::new_unique();
+    v.allow(shop);
+    let intruder = Keypair::new();
+    v.svm.airdrop(&intruder.pubkey(), LAMPORTS_PER_SOL).unwrap();
+    let before = v.balance(&v.treasury);
+
+    let ix = v.ix_pay(&intruder.pubkey(), shop, None, PAY);
+    let res = send(&mut v.svm, ix, &[&intruder]);
+    assert_rejected(&v, res, VaultError::NotAgent, before);
+}
+
+#[test]
+fn pay_zero_fails() {
+    let mut v = setup_vault();
+    let shop = Pubkey::new_unique();
+    v.allow(shop);
+    let before = v.balance(&v.treasury);
+    let res = v.pay(shop, 0);
+    assert_rejected(&v, res, VaultError::InvalidAmount, before);
+}
+
+#[test]
+fn pay_over_tx_limit_fails() {
+    let mut v = setup_vault();
+    let shop = Pubkey::new_unique();
+    v.allow(shop);
+    let before = v.balance(&v.treasury);
+    let res = v.pay(shop, PER_TX_LIMIT + 1);
+    assert_rejected(&v, res, VaultError::OverTxLimit, before);
+}
+
+#[test]
+fn pay_over_daily_limit_fails() {
+    let mut v = setup_vault();
+    let shop = Pubkey::new_unique();
+    v.allow(shop);
+    // 5 x 0.1 SOL fills the 0.5 SOL daily limit exactly.
+    for _ in 0..(DAILY_LIMIT / PER_TX_LIMIT) {
+        v.pay(shop, PER_TX_LIMIT).expect("payment within daily limit");
+    }
+    assert_eq!(v.config().spent_today, DAILY_LIMIT);
+
+    let before = v.balance(&v.treasury);
+    let res = v.pay(shop, 1);
+    assert_rejected(&v, res, VaultError::OverDailyLimit, before);
+}
+
+#[test]
+fn bypass_without_cosigner_fails() {
+    // A prompt-injected agent tries to pay an attacker address directly.
+    let mut v = setup_vault();
+    let attacker = Pubkey::new_unique();
+    let before = v.balance(&v.treasury);
+    let res = v.pay(attacker, PAY);
+    assert_rejected(&v, res, VaultError::CosignRequired, before);
+    assert_eq!(v.balance(&attacker), 0);
+}
+
+#[test]
+fn fake_cosigner_fails() {
+    let mut v = setup_vault();
+    let attacker = Keypair::new();
+    let before = v.balance(&v.treasury);
+
+    // The attacker co-signs with their own key.
+    let ix = v.ix_pay(&v.agent.pubkey(), attacker.pubkey(), Some(attacker.pubkey()), PAY);
+    let agent = v.agent.insecure_clone();
+    let res = send(&mut v.svm, ix, &[&agent, &attacker]);
+    assert_rejected(&v, res, VaultError::CosignRequired, before);
+    assert_eq!(v.balance(&attacker.pubkey()), 0);
+}
+
+#[test]
+fn cosigned_payment_to_unlisted_succeeds() {
+    let mut v = setup_vault();
+    let agent = v.agent.insecure_clone();
+
+    // Co-signed by the firewall signer.
+    let new_shop = Pubkey::new_unique();
+    let firewall = v.firewall.insecure_clone();
+    let ix = v.ix_pay(&agent.pubkey(), new_shop, Some(firewall.pubkey()), PAY);
+    send(&mut v.svm, ix, &[&agent, &firewall]).expect("firewall co-signature accepted");
+    assert_eq!(v.balance(&new_shop), PAY);
+
+    // Co-signed by the owner.
+    let other_shop = Pubkey::new_unique();
+    let owner = v.owner.insecure_clone();
+    let ix = v.ix_pay(&agent.pubkey(), other_shop, Some(owner.pubkey()), PAY);
+    send(&mut v.svm, ix, &[&agent, &owner]).expect("owner co-signature accepted");
+    assert_eq!(v.balance(&other_shop), PAY);
+
+    assert_eq!(v.config().spent_today, 2 * PAY);
+}
+
+#[test]
+fn daily_counter_resets_after_24h() {
+    let mut v = setup_vault();
+    let shop = Pubkey::new_unique();
+    v.allow(shop);
+    for _ in 0..(DAILY_LIMIT / PER_TX_LIMIT) {
+        v.pay(shop, PER_TX_LIMIT).unwrap();
+    }
+    let res = v.pay(shop, PAY);
+    assert_eq!(custom_error(res), vault_err(VaultError::OverDailyLimit));
+    let old_day_start = v.config().day_start;
+
+    // Move the chain clock forward by 24 hours.
+    let mut clock: Clock = v.svm.get_sysvar();
+    clock.unix_timestamp += vault::constants::SECONDS_PER_DAY;
+    v.svm.set_sysvar(&clock);
+
+    v.pay(shop, PAY).expect("new day, new budget");
+    let config = v.config();
+    assert_eq!(config.spent_today, PAY, "counter restarted from zero");
+    assert_eq!(config.day_start, clock.unix_timestamp);
+    assert!(config.day_start > old_day_start);
+}
+
+#[test]
+fn pay_below_rent_fails() {
+    // Treasury holds rent minimum + exactly PAY.
+    let mut v = setup_vault_with(PAY);
+    let shop = Pubkey::new_unique();
+    v.allow(shop);
+    let rent_floor = {
+        let account = v.svm.get_account(&v.treasury).unwrap();
+        v.svm.minimum_balance_for_rent_exemption(account.data.len())
+    };
+    assert_eq!(v.balance(&v.treasury), rent_floor + PAY);
+
+    let before = v.balance(&v.treasury);
+    let res = v.pay(shop, PAY + 1);
+    assert_rejected(&v, res, VaultError::InsufficientFunds, before);
+
+    v.pay(shop, PAY).expect("draining down to the rent floor is allowed");
+    assert_eq!(v.balance(&v.treasury), rent_floor);
 }
