@@ -72,7 +72,9 @@ Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
 `agent` (Signer), `recipient` (mut), `cosigner` (Signer, isteğe bağlı), `system_program`.
 
 **Hata kodları:** `Paused`, `NotAgent`, `OverTxLimit`, `OverDailyLimit`, `CosignRequired`,
-`AllowlistFull`.
+`AllowlistFull`, `InvalidLimits` (initialize: limit 0 ya da per_tx > daily),
+`InvalidAmount` (miktar 0), `InsufficientFunds` (ödeme sonrası Treasury rent minimumunun altına
+düşer). Anchor'da 6000'den başlayarak bu sırayla numaralanır.
 
 **Teslim:** devnet deploy sonrası `target/idl/vault.json` ve program adresi `shared/` klasörüne
 kopyalanır. Bu isimler değişecekse önce iki geliştirici anlaşır, sonra bu dosya güncellenir.
@@ -135,5 +137,7 @@ izinli olmayan adrese ödeme dener → `CosignRequired`).
 - **Bu projede öğreniyoruz.** Rust/Anchor/Solana'da yeni bir kavram (ownership, `Result`,
   macro, PDA, constraint, lamport, durable nonce) geçtiğinde Türkçe, kısa bir açıklama ekle.
   Bir parça ancak sahibi onu diğerine notsuz anlatabildiğinde "bitti" sayılır.
+- Açıklamaları Rust sözdizimi üzerinden değil, kavram düzeyinde yap: bu talimat ne yapıyor,
+  hangi kontrol hangi saldırıyı engelliyor. Mümkünse günlük hayattan bir benzetmeyle anlat.
 - Benimle Türkçe konuş. Kod, değişken adları ve commit mesajları İngilizce.
 - Kapsam dışı bir şey gerekli görünüyorsa yapmadan önce sor.

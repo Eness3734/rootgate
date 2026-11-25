@@ -1,33 +1,61 @@
 use anchor_lang::prelude::*;
 
-use crate::{constants::*, state::Counter};
+use crate::{
+    constants::{TREASURY_SEED, VAULT_SEED},
+    error::VaultError,
+    state::{Treasury, VaultConfig},
+};
 
 #[derive(Accounts)]
 pub struct Initialize<'info> {
     #[account(mut)]
-    pub payer: Signer<'info>,
+    pub owner: Signer<'info>,
+
     #[account(
         init,
-        payer = payer,
-        space = 8 + Counter::INIT_SPACE,
-        seeds = [COUNTER_SEED],
+        payer = owner,
+        space = 8 + VaultConfig::INIT_SPACE,
+        seeds = [VAULT_SEED, owner.key().as_ref()],
         bump
     )]
-    pub counter: Account<'info, Counter>,
+    pub vault_config: Account<'info, VaultConfig>,
+
+    #[account(
+        init,
+        payer = owner,
+        space = 8 + Treasury::INIT_SPACE,
+        seeds = [TREASURY_SEED, vault_config.key().as_ref()],
+        bump
+    )]
+    pub treasury: Account<'info, Treasury>,
+
     pub system_program: Program<'info, System>,
 }
 
-pub fn handle_initialize(ctx: Context<Initialize>) -> Result<()> {
-    ctx.accounts.counter.count = 0;
-    ctx.accounts.counter.authority = ctx.accounts.payer.key();
+pub fn handle_initialize(
+    ctx: Context<Initialize>,
+    agent: Pubkey,
+    firewall_signer: Pubkey,
+    per_tx_limit: u64,
+    daily_limit: u64,
+) -> Result<()> {
+    require!(
+        per_tx_limit > 0 && daily_limit > 0 && per_tx_limit <= daily_limit,
+        VaultError::InvalidLimits
+    );
 
-    let cpi_accounts = anchor_lang::system_program::Transfer {
-        from: ctx.accounts.payer.to_account_info(),
-        to: ctx.accounts.counter.to_account_info(),
-    };
-    let cpi_ctx = CpiContext::new(anchor_lang::system_program::ID, cpi_accounts);
-    anchor_lang::system_program::transfer(cpi_ctx, HELLO_WORLD_LAMPORTS)?;
+    let config = &mut ctx.accounts.vault_config;
+    config.owner = ctx.accounts.owner.key();
+    config.agent = agent;
+    config.firewall_signer = firewall_signer;
+    config.per_tx_limit = per_tx_limit;
+    config.daily_limit = daily_limit;
+    config.spent_today = 0;
+    config.day_start = Clock::get()?.unix_timestamp;
+    config.paused = false;
+    config.allowlist = Vec::new();
+    config.bump = ctx.bumps.vault_config;
 
-    msg!("Hello, world! Counter initialized");
+    ctx.accounts.treasury.bump = ctx.bumps.treasury;
     Ok(())
 }

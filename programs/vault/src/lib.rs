@@ -15,11 +15,39 @@ declare_id!("41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ");
 pub mod vault {
     use super::*;
 
-    pub fn initialize(ctx: Context<Initialize>) -> Result<()> {
-        crate::instructions::initialize::handle_initialize(ctx)
+    pub fn initialize(
+        ctx: Context<Initialize>,
+        agent: Pubkey,
+        firewall_signer: Pubkey,
+        per_tx_limit: u64,
+        daily_limit: u64,
+    ) -> Result<()> {
+        crate::instructions::initialize::handle_initialize(
+            ctx,
+            agent,
+            firewall_signer,
+            per_tx_limit,
+            daily_limit,
+        )
     }
 
-    pub fn increment(ctx: Context<Increment>) -> Result<()> {
-        crate::instructions::increment::handle_increment(ctx)
+    pub fn deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
+        crate::instructions::deposit::handle_deposit(ctx, amount)
+    }
+
+    pub fn add_allowed(ctx: Context<OwnerOnly>, address: Pubkey) -> Result<()> {
+        crate::instructions::admin::handle_add_allowed(ctx, address)
+    }
+
+    pub fn remove_allowed(ctx: Context<OwnerOnly>, address: Pubkey) -> Result<()> {
+        crate::instructions::admin::handle_remove_allowed(ctx, address)
+    }
+
+    pub fn set_paused(ctx: Context<OwnerOnly>, paused: bool) -> Result<()> {
+        crate::instructions::admin::handle_set_paused(ctx, paused)
+    }
+
+    pub fn pay(ctx: Context<Pay>, amount: u64) -> Result<()> {
+        crate::instructions::pay::handle_pay(ctx, amount)
     }
 }
