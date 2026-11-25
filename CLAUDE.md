@@ -22,8 +22,8 @@ gerekiyorsa önce sor.
 
 ## Fazlar
 
-1. **Vault programı** — `initialize`, `deposit`, `add_allowed`, `set_paused`, `pay` + testler  ← ŞU ANKİ FAZ (Enes)
-2. **firewallAgent çekirdeği** — kaynak kaydı + kural motoru + işlem oluşturucu + hazır işlem çözümleyici (Beytullah, paralel)
+1. **Vault programı** — `initialize`, `deposit`, `add_allowed`, `remove_allowed`, `set_paused`, `pay` + testler — ✅ TAMAMLANDI (Enes): devnet'te `41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`, IDL `shared/vault.json`, program bilgisi `shared/program.json`
+2. **firewallAgent çekirdeği** — kaynak kaydı + kural motoru + işlem oluşturucu + hazır işlem çözümleyici  ← ŞU ANKİ FAZ (Beytullah)
 3. **Demo siteleri** — sahte satıcı (402 + `payTo`) ve gizli talimatlı saldırgan sayfası (Beytullah)
 4. **Senaryolu ajan** — LLM yok, sabit adımlı script (birlikte)
 5. **Panel** — Next.js tek sayfa, kararlar + cüzdan imzasıyla onay (Beytullah)
