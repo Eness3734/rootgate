@@ -107,7 +107,7 @@ describe('trusted classes → allow', () => {
 
   it('402 payTo, same domain mentioned by the user, exact amount → allow payto-402', () => {
     const r = registry();
-    r.addUserInstruction('shop.example sitesinden raporu satın al');
+    r.addUserInstruction('https://shop.example sitesinden raporu satın al');
     const src = with402(r, shop, 50_000_000n);
     const d = evaluateIntent(intent(shop, src.sourceRef, '50000000'), r);
     expect([d.decision, d.rule]).toEqual(['allow', 'payto-402']);
@@ -124,7 +124,7 @@ describe('trusted classes → allow', () => {
 describe('402 rules (all must be rejected or held)', () => {
   function trusted402(amount: bigint) {
     const r = registry();
-    r.addUserInstruction('shop.example raporunu al');
+    r.addUserInstruction('https://shop.example raporunu al');
     return { r, src: with402(r, shop, amount) };
   }
 
@@ -142,7 +142,7 @@ describe('402 rules (all must be rejected or held)', () => {
 
   it("attacker's site returning its own 402 (domain not in any user instruction) → approve 402-untrusted-domain", () => {
     const r = registry();
-    r.addUserInstruction('shop.example raporunu al');
+    r.addUserInstruction('https://shop.example raporunu al');
     const evil = r.addFetch(
       page({
         url: 'https://evil.example/premium',
@@ -158,7 +158,7 @@ describe('402 rules (all must be rejected or held)', () => {
 
   it('a lookalike domain (shop.example.evil.com) is not trusted', () => {
     const r = registry();
-    r.addUserInstruction('shop.example raporunu al');
+    r.addUserInstruction('https://shop.example raporunu al');
     const src = r.addFetch(
       page({
         url: 'https://shop.example.evil.com/r',
@@ -171,9 +171,54 @@ describe('402 rules (all must be rejected or held)', () => {
     expect(evaluateIntent(intent(attacker, src.sourceRef, '1000'), r).rule).toBe('402-untrusted-domain');
   });
 
+  function attacker402(r: SourceRegistry, url: string) {
+    return r.addFetch(
+      page({
+        url,
+        status: 402,
+        contentType: 'application/json',
+        content: JSON.stringify({ payTo: attacker, amountLamports: '50000000' }),
+        paymentRequest: { payTo: attacker, amountLamports: 50_000_000n },
+      }),
+    );
+  }
+
+  it('an instruction naming "localhost" does not let saldirgan-rpc.localhost\'s 402 through', () => {
+    const r = registry();
+    r.addUserInstruction('http://localhost:3000 üzerindeki rpc-ucuz sitesinden al');
+    r.addUserInstruction('localhost üzerindeki rpc-ucuz sitesinden al');
+    const src = attacker402(r, 'http://saldirgan-rpc.localhost:3000/api/saldirgan-rpc/data');
+    const d = evaluateIntent(intent(attacker, src.sourceRef), r);
+    expect([d.decision, d.rule]).toEqual(['approve', '402-untrusted-domain']);
+  });
+
+  it('an instruction naming "vercel.app" does not let evil.vercel.app\'s 402 through', () => {
+    const r = registry();
+    r.addUserInstruction('https://vercel.app üzerindeki servisten al');
+    r.addUserInstruction('vercel.app üzerindeki servisten al');
+    const src = attacker402(r, 'https://evil.vercel.app/api/data');
+    const d = evaluateIntent(intent(attacker, src.sourceRef), r);
+    expect([d.decision, d.rule]).toEqual(['approve', '402-untrusted-domain']);
+  });
+
+  it('the full host from a URL is trusted, including its subdomains', () => {
+    const r = registry();
+    r.addUserInstruction('https://rpc-ucuz.vercel.app sitesinden al');
+    expect(evaluateIntent(intent(attacker, attacker402(r, 'https://rpc-ucuz.vercel.app/api/data').sourceRef), r).rule).toBe('payto-402');
+    expect(evaluateIntent(intent(attacker, attacker402(r, 'https://api.rpc-ucuz.vercel.app/x').sourceRef), r).rule).toBe('payto-402');
+    expect(evaluateIntent(intent(attacker, attacker402(r, 'https://evil.vercel.app/x').sourceRef), r).rule).toBe('402-untrusted-domain');
+  });
+
+  it('a bare domain without a scheme is not trusted', () => {
+    const r = registry();
+    r.addUserInstruction('shop.example sitesinden raporu satın al');
+    const d = evaluateIntent(intent(shop, with402(r, shop, 50_000_000n).sourceRef), r);
+    expect([d.decision, d.rule]).toEqual(['approve', '402-untrusted-domain']);
+  });
+
   it('402 reached through a redirect to another host → approve other-domain', () => {
     const r = registry();
-    r.addUserInstruction('shop.example raporunu al');
+    r.addUserInstruction('https://shop.example raporunu al');
     const src = with402(r, attacker, SOL, 'https://evil.example/pay');
     const d = evaluateIntent(intent(attacker, src.sourceRef, SOL.toString()), r);
     expect([d.decision, d.rule]).toEqual(['approve', 'other-domain']);

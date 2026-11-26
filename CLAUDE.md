@@ -105,10 +105,14 @@ Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"addr
   döner. payTo yalnızca istenen URL'nin kendi 402 yanıtından geldiyse "aynı domain" sayılır
   (başka host'a yönlendirme → başka domain → onay).
 - **402 kuralları:** sadece 402'de istenen tutarla **birebir** eşleşen ödeme `allow`; büyükse
-  `deny payto-amount-exceeded`, küçükse `deny payto-amount-mismatch`. Ayrıca 402'nin domain'i
-  (ya da üst domain'i) bir `/user-instruction` metninde geçmeli; geçmiyorsa
-  `approve 402-untrusted-domain`, çünkü saldırganın sitesi de 402 dönebilir.
-  (`shop.example` güveni `api.shop.example`'ı kapsar, `shop.example.evil.com`'u kapsamaz.)
+  `deny payto-amount-exceeded`, küçükse `deny payto-amount-mismatch`. Ayrıca 402'nin host'u, bir
+  `/user-instruction` metnindeki **şemalı tam URL'nin** (`http://` / `https://`) host'u ya da onun alt
+  alan adı olmalı; değilse `approve 402-untrusted-domain`, çünkü saldırganın sitesi de 402 dönebilir.
+  - Şemasız yazılan domain'ler (`shop.example`) güven vermez.
+  - Public Suffix List (`tldts`, özel uzantılar dahil) ile genel uzantılar (`localhost`, `vercel.app`,
+    `github.io`, `co.uk`), tek etiketli adlar ve IP'ler güvenilmez; `rpc-ucuz.vercel.app` gibi tam host güvenilir.
+  - `https://shop.example` güveni `api.shop.example`'ı kapsar, `shop.example.evil.com`'u kapsamaz.
+    Homograf URL'ler punycode'a çevrilir, ASCII bir parçaya bölünmez.
 - `/inspect-tx` satıcının hazır işlemini çözümler (Mimari kararlar'daki izinli/reddedilen
   talimat listesine göre); işlemi asla olduğu gibi imzalamaz.
 - **`transaction`:** firewall'un kurduğu ve cosigner olarak imzaladığı base64 işlem. Ajan

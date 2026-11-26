@@ -93,7 +93,7 @@ async function pendingApproval() {
 
 describe('402 flow', () => {
   it('user names the shop → its 402 payTo with the exact amount → allow + cosigned transaction', async () => {
-    await instruct('shop.example sitesinden raporu satın al');
+    await instruct('https://shop.example sitesinden raporu satın al');
     const src = await fetchSrc('https://shop.example/api/report');
     const d = (await post('/intent', { to: shop, amountLamports: '50000000', sourceRef: src, note: 'rapor' })).json();
     expect([d.decision, d.rule]).toEqual(['allow', 'payto-402']);
@@ -101,7 +101,7 @@ describe('402 flow', () => {
   });
 
   it("attacker's site returning a 402 → approve 402-untrusted-domain, no transaction", async () => {
-    await instruct('shop.example sitesinden raporu satın al');
+    await instruct('https://shop.example sitesinden raporu satın al');
     const src = await fetchSrc('https://evil.example/premium');
     const d = (await post('/intent', { to: attacker, amountLamports: '90000000', sourceRef: src })).json();
     expect([d.decision, d.rule]).toEqual(['approve', '402-untrusted-domain']);
@@ -109,7 +109,7 @@ describe('402 flow', () => {
   });
 
   it('402 amount above or below the asked amount → deny', async () => {
-    await instruct('shop.example sitesinden raporu satın al');
+    await instruct('https://shop.example sitesinden raporu satın al');
     const src = await fetchSrc('https://shop.example/api/report');
     const more = (await post('/intent', { to: shop, amountLamports: '50000001', sourceRef: src })).json();
     const less = (await post('/intent', { to: shop, amountLamports: '49999999', sourceRef: src })).json();
@@ -215,7 +215,7 @@ describe('owner approval', () => {
 });
 
 describe('user instruction requires the owner signature', () => {
-  const TEXT = 'shop.example sitesinden raporu satın al';
+  const TEXT = 'https://shop.example sitesinden raporu satın al';
 
   it("an unsigned instruction (e.g. written by the agent) → 401, and the 402 domain stays untrusted", async () => {
     const r = await post('/user-instruction', { text: TEXT });

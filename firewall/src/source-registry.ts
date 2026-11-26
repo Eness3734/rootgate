@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Address } from '@solana/kit';
 import { extractAddresses, isExactAddress } from './addresses.js';
-import { extractDomains, hostMatches } from './domains.js';
+import { extractInstructionHosts, hostMatches } from './domains.js';
 import type { FetchedPage, PaymentRequest } from './fetch-page.js';
 
 /** Where an address came from, most trusted first. Mirrors CLAUDE.md "Kaynak sınıfları". */
@@ -58,7 +58,7 @@ export interface InstructionRecord {
   sourceRef: string;
   text: string;
   addresses: Address[];
-  /** Hostnames the user mentioned; 402 payTo from these domains is trusted. */
+  /** Hosts from full URLs in the instruction (see extractInstructionHosts); their 402 payTo is trusted. */
   domains: string[];
 }
 
@@ -141,7 +141,7 @@ export class SourceRegistry {
       sourceRef: this.nextRef(),
       text,
       addresses: extractAddresses(text),
-      domains: extractDomains(text),
+      domains: extractInstructionHosts(text),
     };
     this.records.set(record.sourceRef, record);
     return record;

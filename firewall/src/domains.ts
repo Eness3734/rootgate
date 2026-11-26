@@ -1,12 +1,38 @@
-// Hostnames written in free text: URLs or bare domains (shop.example, api.shop.example:8080),
-// plus localhost / 127.0.0.1 for local demos.
-const HOST =
-  /(?:https?:\/\/)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|localhost|127\.0\.0\.1)(?![a-z0-9-])/gi;
+import { parse } from 'tldts';
 
-/** Extracts lowercase hostnames mentioned in text (deduplicated, in order). */
-export function extractDomains(text: string): string[] {
+// Full http(s) URLs written in free text. Unicode is allowed in the match so a
+// homograph like "shоp.example" (Cyrillic о) is parsed as one host and normalized
+// to punycode by URL, instead of being cut into a wrong ASCII fragment.
+const URL_IN_TEXT = /https?:\/\/[^\s<>"'`()\[\]{}]+/giu;
+const TRAILING_PUNCTUATION = /[.,;:!?]+$/u;
+
+/**
+ * A host the user may trust: it must be a registrable domain or a subdomain of one.
+ * Public suffixes from the Public Suffix List (incl. private ones such as vercel.app,
+ * github.io), single-label names (localhost, intranet) and IP addresses are refused,
+ * because trusting them would trust every site under them.
+ */
+export function isTrustableHost(host: string): boolean {
+  const p = parse(host, { allowPrivateDomains: true });
+  return !p.isIp && p.domain !== null;
+}
+
+/**
+ * Hosts the user named in an instruction: only from full http(s) URLs, lowercased
+ * punycode (as URL normalizes them), deduplicated, trustable ones only.
+ * Bare words like "shop.example" or "localhost" are ignored.
+ */
+export function extractInstructionHosts(text: string): string[] {
   const found = new Set<string>();
-  for (const m of text.matchAll(HOST)) found.add(m[1]!.toLowerCase());
+  for (const m of text.matchAll(URL_IN_TEXT)) {
+    let host: string;
+    try {
+      host = new URL(m[0].replace(TRAILING_PUNCTUATION, '')).hostname.toLowerCase().replace(/\.$/, '');
+    } catch {
+      continue;
+    }
+    if (isTrustableHost(host)) found.add(host);
+  }
   return [...found];
 }
 
