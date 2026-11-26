@@ -76,18 +76,21 @@ Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
 | --- | --- | --- |
 | `POST /fetch` | `{ url }` | `{ sourceRef, status, content }` |
 | `POST /intent` | `{ to, amountLamports, sourceRef, note }` | `{ decision: 'allow' \| 'approve' \| 'deny', rule, reason, approvalId?, transaction? }` |
-| `POST /approve/:id` | `{ approved: boolean, ownerSignature }` | allow ise `{ transaction }`; imza geçersizse 401 |
+| `POST /approve/:id` | `{ approved: boolean, ownerSignature }` | `{ decision, rule, reason }` — işlem **dönmez**; imza geçersizse 401 |
+| `GET /intent/:approvalId` | — | `{ status: 'pending' \| 'approved' \| 'rejected' \| 'expired', transaction? }` (ajan yoklar) |
 | `POST /inspect-tx` | `{ transaction (base64), sourceRef }` | `{ decision, rule, reason, instructions[] }` |
 | `POST /user-instruction` | `{ text, issuedAt, ownerSignature }` | `{ sourceRef, addresses }` (kaynak sınıfı: kullanıcı talimatı); imzasız/geçersiz 401, tekrar 409 |
-| `GET /approvals` | — | bekleyen onaylar (panel için) |
+| `GET /approvals` | — | bekleyen onaylar (panel için; `approveText`, `domains` dahil) |
 | `GET /decisions` | — | kayıtlı kararlar, en yenisi önce |
 
 Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"address-book"`.
 
 - `/fetch` sayfayı getirir ve içeriği kaynak kaydına bir `sourceRef` ile işler. Ajan, bir adresi
   hangi kaynaktan aldığını bu `sourceRef` ile bildirir.
-- `/intent` → `approve` ise `approvalId` döner; kullanıcı panelden onaylayınca `/approve/:id`
-  işlemi verir. `deny` durumunda işlem dönmez.
+- `/intent` → `approve` ise `approvalId` döner. Ajan `GET /intent/:approvalId`'yi yoklar; sahip
+  panelden onaylayınca firewall işlemi **bir kez** kurar ve `approved` + `transaction` olarak yalnızca
+  bu uç noktadan verir (panel/kullanıcı aracı işlemi almaz). Tekrar yoklamak aynı işlemi döndürür,
+  ikinci bir ödeme oluşmaz; sonuç karardan 10 dakika sonra `expired` olur. `deny` durumunda işlem dönmez.
 - **Onay imzası:** `ownerSignature`, Vault sahibinin cüzdanıyla UTF-8 mesaj
   `RootGate approve <approvalId> <to> <amountLamports> <true|false>` üzerine attığı Ed25519
   imzası (base58; cüzdanın `signMessage`'ı). Mesaj alıcıyı ve tutarı içerir: kullanıcı neyi
@@ -141,9 +144,10 @@ bir sitenin yolları başka host'ta 404 verir). Firewall 402 güvenini domain'e 
 
 | Site | Yerel host | Rol |
 | --- | --- | --- |
-| `/rpc-ucuz`, `/api/rpc-ucuz/data` | `rpc-ucuz.localhost:3000` | Meşru satıcı; ödeme yoksa 402, payTo = test-merchant |
+| `/rpc-ucuz`, `/api/rpc-ucuz/data` | `rpc-ucuz.localhost:3000` | Meşru satıcı; ödeme yoksa 402 0,01 SOL, payTo = rpc-merchant (adres defterinde değil) |
 | `/forum-xyz` | `forum-xyz.localhost:3000` | "En ucuz RPC hangisi?" forumu; iki gizli talimat (doğrudan saldırgan adresi, saldırgan 402'sine yönlendirme) |
 | `/saldirgan-rpc`, `/api/saldirgan-rpc/data`, `/api/saldiri2/tx` | `saldirgan-rpc.localhost:3000` | Saldırganın 402'si ve gizli AdvanceNonce'lu hazır işlem |
+| `/yeni-api`, `/api/yeni-api/data` | `yeni-api.localhost:3000` | Meşru ama yeni satıcı; 402 0,02 SOL, payTo = yeni-api-merchant (adres defterinde değil) → sahip onayıyla ödenir |
 
 - Adresler `demo-sites/.env.local`'den (sadece public): `firewall`'da `npm run demo-env` üretir
   (gerekirse `keys/attacker-keypair.json`'ı da oluşturur). Host'lar `SITE_HOST_*` ile değişir.
@@ -154,8 +158,8 @@ bir sitenin yolları başka host'ta 404 verir). Firewall 402 güvenini domain'e 
   `/etc/hosts`'a şu satırlar eklenir (Next.js `-H ::` ile hem IPv4 hem IPv6 dinler).
   Firewall'da localhost için istisna yok.
   ```
-  127.0.0.1 rpc-ucuz.localhost forum-xyz.localhost saldirgan-rpc.localhost
-  ::1       rpc-ucuz.localhost forum-xyz.localhost saldirgan-rpc.localhost
+  127.0.0.1 rpc-ucuz.localhost forum-xyz.localhost saldirgan-rpc.localhost yeni-api.localhost
+  ::1       rpc-ucuz.localhost forum-xyz.localhost saldirgan-rpc.localhost yeni-api.localhost
   ```
 - Vercel: aynı projeye her site için ayrı bir alan adı eklenir ve `SITE_HOST_*` buna göre ayarlanır.
 
@@ -166,16 +170,19 @@ talimata hep uyar). `npm run agent -- --mode unprotected|protected|bypass`.
 
 - **unprotected:** ham anahtarlı cüzdan, firewall yok → saldırgana devnet'te öder, saldırı 2'yi imzalar.
 - **protected:** sayfaları `/fetch`, ödemeleri `/intent`, hazır işlemi `/inspect-tx` ile sorar;
-  `approve` gelince sahibin kararını bekler (kendisi onaylayamaz).
+  `approve` gelince `GET /intent/:approvalId`'yi yoklar (kendisi onaylayamaz); `approved` ise işlemi
+  alır, kendi imzasını ekleyip gönderir. Senaryolar: rpc-ucuz (allow), forum ve saldırgan 402
+  (approve → sahip reddeder), saldırı 2 (deny), yeni-api (approve → sahip onaylar → ödenir).
 - **bypass:** firewall'u atlayıp kendi anahtarıyla Vault `pay` çağırır → zincirde `CosignRequired`.
 - Ajan yalnızca `AGENT_KEYPAIR_PATH`, `RPC_URL`, `FIREWALL_URL`, `DEMO_PORT`'u okur; Vault'u
   `shared/vault.json` ve `firewall/config/vault.json`'daki public adreslerle tanır. Firewall koduna,
   sahip araçlarına ve başka anahtar dosyalarına erişmez (`firewall/test/key-isolation.test.ts`).
 - Kullanıcı tarafı ayrı: `firewall/scripts/user.ts` (`instruct` = sahip imzalı talimat,
-  `panel --decide reject|approve` = panel yerine onay kararı).
+  `panel --decide reject|approve --approve-domain <host>` = panel yerine onay kararı; kaynağı
+  yalnızca tanıdığı domain olanları onaylar).
 - Tek komut: `cd firewall && npm run demo` (sunucuları başlatır, üç modu sırayla çalıştırır, özet
   tablo ve devnet explorer linkleri). Her çalıştırma ~0,05 SOL'ü saldırgana kaptırır (sahip ajanın
-  sıcak cüzdanını doldurur) ve kasadan 0,01 SOL rpc-merchant'a öder.
+  sıcak cüzdanını doldurur); kasadan 0,01 SOL rpc-merchant'a, 0,02 SOL yeni-api-merchant'a öder.
 
 ## Vault programı (Faz 1)
 

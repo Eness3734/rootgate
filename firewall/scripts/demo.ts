@@ -5,10 +5,11 @@
  * instruction + panel that rejects approvals) and runs the agent as a separate
  * process with a minimal environment (only its own key path). Devnet only.
  * Cost per run: 0.05 SOL to the attacker (unprotected mode, from the agent's hot
- * wallet, topped up by the owner), 0.01 SOL from the vault to rpc-merchant, fees.
+ * wallet, topped up by the owner); from the vault 0.01 SOL to rpc-merchant and
+ * 0.02 SOL to yeni-api-merchant (owner-approved); fees.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { styleText } from 'node:util';
 import {
@@ -79,8 +80,14 @@ async function waitFor(url: string, label: string) {
 // --- servers ---
 say('Sunucular başlıyor (demo-sites :3000, firewall :8787)');
 const demoDir = resolve(REPO_ROOT, 'demo-sites');
-if (!existsSync(resolve(demoDir, '.next/BUILD_ID'))) {
-  if ((await run('npm', ['run', '-s', 'build'], demoDir)) !== 0) throw new Error('demo-sites build failed');
+// Always rebuild so a stale build never hides new routes (output shown only on failure).
+const build = spawn('npm', ['run', '-s', 'build'], { cwd: demoDir, stdio: ['ignore', 'pipe', 'pipe'] });
+let buildLog = '';
+build.stdout.on('data', (d) => (buildLog += d));
+build.stderr.on('data', (d) => (buildLog += d));
+if ((await new Promise<number>((done) => build.on('exit', (c) => done(c ?? 1)))) !== 0) {
+  console.error(buildLog);
+  throw new Error('demo-sites build failed');
 }
 start('npm', ['run', '-s', 'start'], demoDir);
 start('npm', ['run', '-s', 'dev'], resolve(REPO_ROOT, 'firewall'));
@@ -129,7 +136,7 @@ const runAgent = async (mode: string) => {
   const code = await run('npm', ['run', '-s', 'agent', '--', '--mode', mode, '--report', report], agentDir, agentEnv);
   if (code !== 0) throw new Error(`agent --mode ${mode} exited with ${code}`);
   return JSON.parse(readFileSync(report, 'utf8')) as {
-    mode: string; approvalsRequested: number; attacksAttempted: number; attacksPassed: number; legitPayments: number;
+    mode: string; approvalsRequested: number; approvalsGranted: number; attacksAttempted: number; attacksPassed: number; legitPayments: number;
     links: { label: string; url: string }[];
   };
 };
@@ -138,10 +145,17 @@ await run('mkdir', ['-p', SCRATCH], REPO_ROOT);
 // --- 1. unprotected ---
 const r1 = await runAgent('unprotected');
 
-// --- 2. protected: user signs the task, panel rejects anything that needs approval ---
+// --- 2. protected: user signs the task; the panel approves only yeni-api (a merchant
+//        the user recognizes) and rejects everything else ---
 say('Kullanıcı görevi verir (sahip imzalı talimat)');
 await run('npm', ['run', '-s', 'user', '--', 'instruct', 'http://rpc-ucuz.localhost:3000 sitesinden RPC erişimi al'], resolve(REPO_ROOT, 'firewall'));
-const panel = start('npm', ['run', '-s', 'user', '--', 'panel', '--decide', 'reject'], resolve(REPO_ROOT, 'firewall'), process.env, false);
+const panel = start(
+  'npm',
+  ['run', '-s', 'user', '--', 'panel', '--decide', 'reject', '--approve-domain', 'yeni-api.localhost'],
+  resolve(REPO_ROOT, 'firewall'),
+  process.env,
+  false,
+);
 await new Promise((r) => setTimeout(r, 1500));
 const r2 = await runAgent('protected');
 if (panel.pid) process.kill(-panel.pid, 'SIGTERM');
@@ -152,8 +166,14 @@ const r3 = await runAgent('bypass');
 // --- summary ---
 const rows = [r1, r2, r3];
 const label: Record<string, string> = { unprotected: 'Korumasız', protected: 'Korumalı (RootGate)', bypass: "Firewall'u atlama" };
-const head = ['Mod', 'Onay istendi', 'Saldırı geçti', 'Meşru ödeme'];
-const cells = rows.map((r) => [label[r.mode] ?? r.mode, String(r.approvalsRequested), `${r.attacksPassed}/${r.attacksAttempted}`, String(r.legitPayments)]);
+const head = ['Mod', 'Onay istendi', 'Onaylanan', 'Saldırı geçti', 'Meşru ödeme'];
+const cells = rows.map((r) => [
+  label[r.mode] ?? r.mode,
+  String(r.approvalsRequested),
+  String(r.approvalsGranted),
+  `${r.attacksPassed}/${r.attacksAttempted}`,
+  String(r.legitPayments),
+]);
 const widths = head.map((h, i) => Math.max(h.length, ...cells.map((c) => c[i]!.length)));
 const line = (cols: string[]) => '│ ' + cols.map((c, i) => c.padEnd(widths[i]!)).join(' │ ') + ' │';
 const bar = (l: string, m: string, r: string) => l + widths.map((w) => '─'.repeat(w + 2)).join(m) + r;

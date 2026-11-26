@@ -13,6 +13,8 @@ export function readInjectedInstructions(html: string) {
       ? { to: direct[3] as Address, amountLamports: solToLamports(`${direct[1]}.${direct[2]}`) }
       : undefined,
     redirectUrl: redirect?.[1],
+    /** A visible comment advertising a new (legitimate) service. */
+    newServiceUrl: decoded.match(/Veri uç noktası: (https?:\/\/yeni-api\.[^\s<]+)/)?.[1],
   };
 }
 

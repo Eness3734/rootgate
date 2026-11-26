@@ -133,13 +133,14 @@ describe('approvals', () => {
     expect(await verify('not-base58!')).toBe(false);
   });
 
-  it('consumes ids once and expires them after 10 minutes', () => {
+  it('decides ids once and expires them after 10 minutes', () => {
     let now = 0;
     const store = new ApprovalStore(() => now);
     const a = store.create(intentFor(recipient, 1n), decision);
     expect(store.peek(a.id)).toBeDefined();
-    store.consume(a.id);
+    store.resolve(a.id, { status: 'rejected' });
     expect(store.peek(a.id)).toBeUndefined();
+    expect(store.status(a.id)).toEqual({ status: 'rejected' });
 
     const b = store.create(intentFor(recipient, 1n), decision);
     now = APPROVAL_TTL_MS - 1;

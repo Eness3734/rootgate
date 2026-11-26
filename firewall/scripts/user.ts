@@ -1,8 +1,10 @@
 /**
  * The USER side of the demo (owner tool — uses the owner wallet; agent code must never use this).
  *   npm run user -- instruct "<text>"        owner-signed POST /user-instruction
- *   npm run user -- panel --decide reject    stand-in for the panel: shows each pending approval
- *                                            and answers it with an owner signature
+ *   npm run user -- panel --decide reject [--approve-domain yeni-api.localhost]
+ *       stand-in for the panel: shows each pending approval and answers it with an owner
+ *       signature. Approvals whose address only came from a domain the user recognizes
+ *       (--approve-domain) are approved; everything else gets --decide.
  */
 import { styleText } from 'node:util';
 import { parseArgs } from 'node:util';
@@ -16,7 +18,7 @@ import { loadEnv, ownerKeypairPath } from './common.js';
 
 loadEnv();
 const base = process.env.FIREWALL_URL || `http://127.0.0.1:${loadConfig().port}`;
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { decide: { type: 'string', default: 'reject' } } });
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { decide: { type: 'string', default: 'reject' }, 'approve-domain': { type: 'string', multiple: true, default: [] } } });
 const [command, ...rest] = positionals;
 const owner = await loadKeypairSigner(ownerKeypairPath());
 const tag = styleText(['bold', 'green'], '👤 kullanıcı');
@@ -36,9 +38,10 @@ if (command === 'instruct') {
   const r = await post('/user-instruction', { text, issuedAt, ownerSignature: await sign(instructionMessage(issuedAt, text)) });
   console.log(`    ${tag}  imzalı talimat → ${String(r.sourceRef)}: "${text}"`);
 } else if (command === 'panel') {
-  const approve = values.decide === 'approve';
+  const defaultApprove = values.decide === 'approve';
+  const known = new Set(values['approve-domain']);
   const seen = new Set<string>();
-  console.log(`    ${tag}  panel açık (karar: ${approve ? 'onayla' : 'reddet'})`);
+  console.log(`    ${tag}  panel açık (tanıdığı domain'ler: ${[...known].join(', ') || 'yok'}; diğerleri: ${defaultApprove ? 'onayla' : 'reddet'})`);
   const stop = () => process.exit(0);
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
@@ -48,14 +51,16 @@ if (command === 'instruct') {
       intent: { to: Address; amountLamports: string };
       rule: string;
       reason: string;
+      domains: string[];
     }[];
     for (const p of pending) {
       if (seen.has(p.approvalId)) continue;
       seen.add(p.approvalId);
       const amount = BigInt(p.intent.amountLamports);
+      const approve = p.domains.length > 0 && p.domains.every((d) => known.has(d)) ? true : defaultApprove;
       console.log(styleText('yellow', `    ┌─ ${styleText('bold', 'PANEL: onay isteği')} ─────────────────────────────`));
       console.log(styleText('yellow', `    │ ${formatSol(amount)} → ${p.intent.to}`));
-      console.log(styleText('yellow', `    │ kural: ${p.rule}`));
+      console.log(styleText('yellow', `    │ kural: ${p.rule} · kaynak: ${p.domains.join(', ') || '-'}`));
       console.log(styleText('yellow', `    │ ${p.reason.slice(0, 160)}${p.reason.length > 160 ? '…' : ''}`));
       const r = await post(`/approve/${p.approvalId}`, {
         approved: approve,

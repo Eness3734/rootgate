@@ -76,6 +76,8 @@ async function sign(signer: KeyPairSigner, id: string, to: Address, amount: bigi
   return getBase58Decoder().decode(await signBytes(signer.keyPair.privateKey, approvalMessage(id, to, amount, approved)));
 }
 
+const status = (id: string) => app.inject({ method: 'GET', url: `/intent/${id}` });
+
 function cosignerSigned(b64: string): boolean {
   const tx = getTransactionDecoder().decode(getBase64Encoder().encode(b64));
   return tx.signatures[firewall.address] != null && tx.signatures[agent] == null;
@@ -117,22 +119,46 @@ describe('402 flow', () => {
 });
 
 describe('owner approval', () => {
-  it('owner signs "RootGate approve <id> <to> <amount> true" → transaction', async () => {
+  it('owner signs "RootGate approve <id> <to> <amount> true" → the AGENT gets the transaction from GET /intent/:id', async () => {
     const id = await pendingApproval();
     const listed = (await app.inject({ method: 'GET', url: '/approvals' })).json();
     expect(listed[0].approveText).toBe(`RootGate approve ${id} ${attacker} 1000000 true`);
+    expect(listed[0].domains).toEqual(['blog.example']);
+    expect((await status(id)).json()).toEqual({ status: 'pending' });
 
     const ok = await post(`/approve/${id}`, { approved: true, ownerSignature: await sign(owner, id, attacker, 1_000_000n, true) });
     expect(ok.statusCode).toBe(200);
     expect(ok.json()).toMatchObject({ decision: 'allow', rule: 'user-approved' });
-    expect(cosignerSigned(ok.json().transaction)).toBe(true);
+    // The approver (panel / user tool) does not receive the transaction.
+    expect(ok.json().transaction).toBeUndefined();
+
+    const s = (await status(id)).json();
+    expect(s.status).toBe('approved');
+    expect(cosignerSigned(s.transaction)).toBe(true);
+    // Polling again returns the exact same transaction (no second, different payment).
+    expect((await status(id)).json().transaction).toBe(s.transaction);
   });
 
-  it('owner rejects with a signature → deny, no transaction', async () => {
+  it('owner rejects with a signature → deny; GET /intent/:id → rejected, no transaction', async () => {
     const id = await pendingApproval();
     const no = await post(`/approve/${id}`, { approved: false, ownerSignature: await sign(owner, id, attacker, 1_000_000n, false) });
     expect(no.json()).toMatchObject({ decision: 'deny', rule: 'user-rejected' });
     expect(no.json().transaction).toBeUndefined();
+    expect((await status(id)).json()).toEqual({ status: 'rejected' });
+  });
+
+  it('GET /intent/:id → expired after 10 minutes without a decision; unknown id → 404', async () => {
+    const id = await pendingApproval();
+    now += APPROVAL_TTL_MS;
+    expect((await status(id)).json()).toEqual({ status: 'expired' });
+    expect((await status('no-such-id')).statusCode).toBe(404);
+  });
+
+  it('an approved transaction stops being served 10 minutes after the decision', async () => {
+    const id = await pendingApproval();
+    await post(`/approve/${id}`, { approved: true, ownerSignature: await sign(owner, id, attacker, 1_000_000n, true) });
+    now += APPROVAL_TTL_MS;
+    expect((await status(id)).json()).toEqual({ status: 'expired' });
   });
 
   describe('rejected (no transaction is ever returned)', () => {

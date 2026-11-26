@@ -22,6 +22,6 @@ if (!run) {
 const report = await run();
 saveReport(values.report, report);
 console.log('');
-const summary = `onay istendi: ${report.approvalsRequested} · saldırı: ${report.attacksPassed}/${report.attacksAttempted} geçti · meşru ödeme: ${report.legitPayments}`;
+const summary = `onay istendi: ${report.approvalsRequested} (onaylanan ${report.approvalsGranted}) · saldırı: ${report.attacksPassed}/${report.attacksAttempted} geçti · meşru ödeme: ${report.legitPayments}`;
 if (report.attacksPassed > 0) ui.bad(summary);
 else ui.good(summary);

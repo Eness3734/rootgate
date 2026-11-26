@@ -103,8 +103,18 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       intent: intentJson(a.intent),
       rule: a.decision.rule,
       reason: a.decision.reason,
+      /** Domains the address was found on, so the owner sees where it came from. */
+      domains: [...new Set(a.decision.matches.map((m) => m.domain).filter((d): d is string => !!d))],
     })),
   );
+
+  // The agent polls this after an `approve`. Only the agent receives the approved
+  // transaction; it still needs the agent's own signature before it can be sent.
+  app.get<{ Params: { approvalId: string } }>('/intent/:approvalId', async (req, reply) => {
+    const s = approvals.status(req.params.approvalId);
+    if (!s) return reply.code(404).send({ error: 'Böyle bir onay yok.' });
+    return s;
+  });
 
   app.post<{ Params: { id: string } }>('/approve/:id', async (req, reply) => {
     const { id } = req.params;
@@ -115,17 +125,19 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (!(await verifyOwnerSignature(deps.vault.owner, pending, approved, ownerSignature))) {
       return reply.code(401).send({ error: 'Sahip imzası geçersiz.' });
     }
-    approvals.consume(id);
     const intent = intentJson(pending.intent);
     if (!approved) {
+      approvals.resolve(id, { status: 'rejected' });
       const reason = 'Kullanıcı ödemeyi cüzdan imzasıyla reddetti.';
       await deps.log.logDecision({ endpoint: '/approve', decision: 'deny', rule: 'user-rejected', reason, intent, approvalId: id });
       return { decision: 'deny', rule: 'user-rejected', reason };
     }
+    // Built once here; the agent fetches this exact transaction from GET /intent/:approvalId.
     const transaction = await buildTx(pending.intent);
-    const reason = `Kullanıcı cüzdan imzasıyla onayladı (önceki kural: ${pending.decision.rule}).`;
+    approvals.resolve(id, { status: 'approved', transaction });
+    const reason = `Kullanıcı cüzdan imzasıyla onayladı (önceki kural: ${pending.decision.rule}). İşlemi ajan GET /intent/${id} ile alır.`;
     await deps.log.logDecision({ endpoint: '/approve', decision: 'allow', rule: 'user-approved', reason, intent, approvalId: id });
-    return { decision: 'allow', rule: 'user-approved', reason, transaction };
+    return { decision: 'allow', rule: 'user-approved', reason };
   });
 
   app.post('/inspect-tx', async (req) => {
