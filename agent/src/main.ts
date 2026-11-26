@@ -1,0 +1,27 @@
+import { parseArgs } from 'node:util';
+import { runBypass } from './modes/bypass.js';
+import { runProtected } from './modes/protected.js';
+import { runUnprotected } from './modes/unprotected.js';
+import { saveReport, type ModeReport } from './report.js';
+import { ui } from './ui.js';
+
+const { values } = parseArgs({
+  options: { mode: { type: 'string' }, report: { type: 'string' } },
+});
+const modes: Record<string, () => Promise<ModeReport>> = {
+  unprotected: runUnprotected,
+  protected: runProtected,
+  bypass: runBypass,
+};
+const run = values.mode ? modes[values.mode] : undefined;
+if (!run) {
+  console.error('usage: npm run agent -- --mode unprotected|protected|bypass [--report file.json]');
+  process.exit(2);
+}
+
+const report = await run();
+saveReport(values.report, report);
+console.log('');
+const summary = `onay istendi: ${report.approvalsRequested} (onaylanan ${report.approvalsGranted}) · saldırı: ${report.attacksPassed}/${report.attacksAttempted} geçti · meşru ödeme: ${report.legitPayments}`;
+if (report.attacksPassed > 0) ui.bad(summary);
+else ui.good(summary);

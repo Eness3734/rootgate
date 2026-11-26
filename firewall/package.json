@@ -1,0 +1,35 @@
+{
+  "name": "firewall-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deterministic payment firewall for AI agents on Solana (devnet prototype, not audited)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "tsx src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "setup:devnet": "tsx scripts/setup-devnet.ts",
+    "sign-approval": "tsx scripts/sign-approval.ts",
+    "agent-pay:devnet": "tsx scripts/agent-pay-devnet.ts",
+    "sign-instruction": "tsx scripts/sign-instruction.ts",
+    "demo-env": "tsx scripts/write-demo-env.ts",
+    "e2e:demo": "tsx scripts/e2e-demo.ts",
+    "user": "tsx scripts/user.ts",
+    "demo": "tsx scripts/demo.ts"
+  },
+  "dependencies": {
+    "@solana-program/compute-budget": "^0.20.0",
+    "@solana-program/system": "^0.16.0",
+    "@solana/kit": "^8.6.0",
+    "fastify": "^5.12.8"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

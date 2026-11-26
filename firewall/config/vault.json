@@ -1,0 +1,12 @@
+{
+  "cluster": "devnet",
+  "rpcUrl": "https://api.devnet.solana.com",
+  "programId": "41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ",
+  "owner": "FUDW4QWJcLdFZWstKE1VGbJtvLZs9KSENAP4AqoJhDhu",
+  "agent": "CfsXHVRY5Mrerqpn8si9RpDoFpksRs27WGKbjkWxdhH9",
+  "firewall": "Yz9VjA7Ezh7PccnYXH2qzZJacQRd5byq5JncUa7rPse",
+  "vaultConfig": "AxE6SNRLwbKCMUz6vemykywABjG2fGQcS2qqyGGrRRWE",
+  "treasury": "AZkWXAiWYocatjoXWxnBGnSCeiQdmgQZei5QxgCe2a8A",
+  "perTxLimitLamports": "100000000",
+  "dailyLimitLamports": "500000000"
+}
