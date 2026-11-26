@@ -114,6 +114,8 @@ describe('402 flow', () => {
     const d = (await post('/intent', { to: shop, amountLamports: '50000000', sourceRef: src, note: 'rapor' })).json();
     expect([d.decision, d.rule]).toEqual(['allow', 'payto-402']);
     expect(cosignerSigned(d.transaction)).toBe(true);
+    // The agent learns how long it may resend this transaction.
+    expect(d.lastValidBlockHeight).toBe('1');
   });
 
   it("attacker's site returning a 402 → approve 402-untrusted-domain, no transaction", async () => {
@@ -151,6 +153,7 @@ describe('owner approval', () => {
     const s = (await status(id)).json();
     expect(s.status).toBe('approved');
     expect(cosignerSigned(s.transaction)).toBe(true);
+    expect(s.lastValidBlockHeight).toBe('1');
     // Polling again returns the exact same transaction (no second, different payment).
     expect((await status(id)).json().transaction).toBe(s.transaction);
   });

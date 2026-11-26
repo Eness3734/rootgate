@@ -80,9 +80,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       ...(d.intent ? { intent: intentJson(d.intent) } : {}),
     };
     if (d.decision === 'allow') {
-      const transaction = await buildTx(d.intent!);
+      const { transaction, lastValidBlockHeight } = await buildTx(d.intent!);
       await deps.log.logDecision(logged);
-      return { ...base, transaction };
+      return { ...base, transaction, lastValidBlockHeight };
     }
     if (d.decision === 'approve') {
       approvals.recordRequest();
@@ -154,14 +154,14 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       return { decision: 'deny', rule: 'user-rejected', reason };
     }
     // Built once here; the agent fetches this exact transaction from GET /intent/:approvalId.
-    let transaction: string;
+    let built: Awaited<ReturnType<typeof buildTx>>;
     try {
-      transaction = await buildTx(claimed.intent);
+      built = await buildTx(claimed.intent);
     } catch (err) {
       approvals.release(claimed); // the owner can retry
       throw err;
     }
-    approvals.resolve(id, { status: 'approved', transaction });
+    approvals.resolve(id, { status: 'approved', ...built });
     const reason = `Kullanıcı cüzdan imzasıyla onayladı (önceki kural: ${claimed.decision.rule}). İşlemi ajan GET /intent/${id} ile alır.`;
     await deps.log.logDecision({ endpoint: '/approve', decision: 'allow', rule: 'user-approved', reason, intent, approvalId: id });
     return { decision: 'allow', rule: 'user-approved', reason };

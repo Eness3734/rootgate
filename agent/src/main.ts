@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { assertDevnet } from './chain.js';
 import { runBypass } from './modes/bypass.js';
 import { runProtected } from './modes/protected.js';
 import { runUnprotected } from './modes/unprotected.js';
@@ -19,6 +20,7 @@ if (!run) {
   process.exit(2);
 }
 
+await assertDevnet();
 const report = await run();
 saveReport(values.report, report);
 console.log('');

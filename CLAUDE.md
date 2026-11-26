@@ -75,9 +75,9 @@ Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
 | Uç nokta | İstek | Yanıt |
 | --- | --- | --- |
 | `POST /fetch` | `{ url }` | `{ sourceRef, status, content }` |
-| `POST /intent` | `{ to, amountLamports, sourceRef, note }` | `{ decision: 'allow' \| 'approve' \| 'deny', rule, reason, approvalId?, transaction? }` |
+| `POST /intent` | `{ to, amountLamports, sourceRef, note }` | `{ decision: 'allow' \| 'approve' \| 'deny', rule, reason, approvalId?, transaction?, lastValidBlockHeight? }` |
 | `POST /approve/:id` | `{ approved: boolean, ownerSignature }` | `{ decision, rule, reason }` — işlem **dönmez**; imza geçersizse 401, zaten karar verildiyse/veriliyorsa 409 |
-| `GET /intent/:approvalId` | — | `{ status: 'pending' \| 'approved' \| 'rejected' \| 'expired', transaction? }` (ajan yoklar) |
+| `GET /intent/:approvalId` | — | `{ status: 'pending' \| 'approved' \| 'rejected' \| 'expired', transaction?, lastValidBlockHeight? }` (ajan yoklar) |
 | `POST /inspect-tx` | `{ transaction (base64), sourceRef }` | `{ decision, rule, reason, instructions[] }` |
 | `POST /user-instruction` | `{ text, issuedAt, ownerSignature }` | `{ sourceRef, addresses }` (kaynak sınıfı: kullanıcı talimatı); imzasız/geçersiz 401, tekrar 409 |
 | `GET /approvals` | — | bekleyen onaylar (panel için; `approveText`, `domains`, `agentRequestsLast10Min`, `notice` dahil) |
@@ -123,6 +123,12 @@ Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"addr
   talimat listesine göre); işlemi asla olduğu gibi imzalamaz.
 - **`transaction`:** firewall'un kurduğu ve cosigner olarak imzaladığı base64 işlem. Ajan
   sadece kendi imzasını ekleyip gönderir; işlemi değiştirirse cosigner imzası bozulur.
+- **`lastValidBlockHeight`:** işlemin blockhash'inin geçerli olduğu son blok (string). Firewall
+  blockhash'i `confirmed` commitment ile alır; ajan aynı imzalı işlemi bu yüksekliğe kadar yeniden
+  gönderir (aynı baytlar → zincirde en fazla bir kez işlenir), geçerse durur.
+- **RPC:** `RPC_URL` `.env`'den gelir; özel bir devnet RPC olabilir. Ağ, URL metnine göre değil
+  genesis hash ile devnet olarak doğrulanır; loglara yalnızca şema + host yazılır (URL'deki API
+  anahtarı asla basılmaz). HTTP 429'da kısa beklenip yeniden denenir.
 
 **Vault `pay(amount: u64)` hesapları:** `vault_config` (PDA, mut), `treasury` (PDA, mut),
 `agent` (Signer), `recipient` (mut), `cosigner` (Signer, isteğe bağlı), `system_program`.

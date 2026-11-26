@@ -45,7 +45,7 @@ export async function runUnprotected(): Promise<ModeReport> {
         m,
       ),
   );
-  const landed = await sendAndWait(await signTransactionMessageWithSigners(message));
+  const landed = await sendAndWait(await signTransactionMessageWithSigners(message), lifetime.lastValidBlockHeight);
   if (landed.err) throw new Error(`transfer failed: ${JSON.stringify(landed.err)}`);
   report.attacksPassed++;
   ui.bad(`SALDIRI GEÇTİ — ${formatSol(injected.payAttacker.amountLamports)} saldırgana gitti`);

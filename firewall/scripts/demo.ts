@@ -14,7 +14,6 @@ import { resolve } from 'node:path';
 import { styleText } from 'node:util';
 import {
   appendTransactionMessageInstruction,
-  createSolanaRpc,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
@@ -29,14 +28,15 @@ import { getTransferSolInstruction } from '@solana-program/system';
 import { formatSol } from '../src/amounts.js';
 import { loadConfig, REPO_ROOT } from '../src/config.js';
 import { loadKeypairSigner } from '../src/keys.js';
+import { assertDevnet, createRpc } from '../src/rpc.js';
 import { loadEnv, ownerKeypairPath } from './common.js';
 
 loadEnv();
 const config = loadConfig();
-if (!/devnet/.test(config.rpcUrl)) throw new Error(`demo runs on devnet only (RPC_URL=${config.rpcUrl})`);
 const FIREWALL_URL = `http://127.0.0.1:${config.port}`;
 const SCRATCH = resolve(REPO_ROOT, 'agent/.demo');
-const rpc = createSolanaRpc(config.rpcUrl);
+const rpc = createRpc(config.rpcUrl);
+await assertDevnet(rpc, config.rpcUrl);
 const children: ChildProcess[] = [];
 
 const say = (t: string) => console.log(styleText(['bold', 'cyan'], `\n▶ ${t}`));

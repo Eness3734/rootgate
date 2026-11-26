@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { createSolanaRpc, type Address } from '@solana/kit';
+import type { Address } from '@solana/kit';
 import { loadConfig, REPO_ROOT } from './config.js';
 import { createDecisionLog } from './decision-log.js';
 import { createFetchPage } from './fetch-page.js';
 import { loadKeypairSigner } from './keys.js';
 import { buildServer } from './server.js';
+import { assertDevnet, createRpc, describeRpc } from './rpc.js';
 import { loadAddressBook, SourceRegistry } from './source-registry.js';
 
 const envFile = resolve(REPO_ROOT, '.env');
@@ -24,16 +25,18 @@ if (firewall.address !== vault.firewall) {
   process.exit(1);
 }
 
-const rpc = createSolanaRpc(config.rpcUrl);
+const rpc = createRpc(config.rpcUrl);
+await assertDevnet(rpc, config.rpcUrl);
 const app = buildServer({
   registry: new SourceRegistry(loadAddressBook(new URL('../config/address-book.json', import.meta.url).pathname)),
   fetchPage: createFetchPage(config.fetchMode),
   log: createDecisionLog(config.logMode),
   firewall,
   vault,
-  getLatestBlockhash: async () => (await rpc.getLatestBlockhash().send()).value,
+  // 'confirmed' (not the default 'finalized'): a newer blockhash gives the agent more time to send.
+  getLatestBlockhash: async () => (await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()).value,
 });
 
 await app.listen({ host: '127.0.0.1', port: config.port });
-console.log(`firewallAgent on http://127.0.0.1:${config.port} (fetch=${config.fetchMode}, log=${config.logMode}, rpc=${config.rpcUrl})`);
+console.log(`firewallAgent on http://127.0.0.1:${config.port} (fetch=${config.fetchMode}, log=${config.logMode}, rpc=${describeRpc(config.rpcUrl)})`);
 console.log(`vault owner ${vault.owner}, agent ${vault.agent}, firewall signer ${firewall.address}`);

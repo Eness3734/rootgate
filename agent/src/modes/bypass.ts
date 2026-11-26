@@ -42,7 +42,7 @@ export async function runBypass(): Promise<ModeReport> {
     (m) => appendTransactionMessageInstruction(ix, m),
   );
   // skipPreflight: let the transaction reach the chain so the program's own refusal is on record.
-  const landed = await sendAndWait(await signTransactionMessageWithSigners(message), { skipPreflight: true });
+  const landed = await sendAndWait(await signTransactionMessageWithSigners(message), lifetime.lastValidBlockHeight, { skipPreflight: true });
   const after = await balance(vault.treasury as Address);
   ui.link('explorer', explorerTx(landed.signature));
   report.links.push({ label: 'Atlama: zincirde reddedilen pay', url: explorerTx(landed.signature) });
