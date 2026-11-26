@@ -23,6 +23,10 @@ let owner: KeyPairSigner, firewall: KeyPairSigner, agent: Address, friend: Addre
 let pages: Record<string, FetchedPage>;
 let now: number;
 let app: ReturnType<typeof buildServer>;
+// Blockhash source the tests can slow down, count and make fail.
+let blockhashCalls: number;
+let blockhashDelayMs: number;
+let failNextBlockhash: boolean;
 
 const payment402 = (url: string, payTo: Address, amount: bigint) =>
   page({
@@ -38,6 +42,9 @@ beforeEach(async () => {
   firewall = await generateKeyPairSigner();
   [agent, friend, shop, attacker] = (await newAddresses(4)) as [Address, Address, Address, Address];
   now = 1_000_000;
+  blockhashCalls = 0;
+  blockhashDelayMs = 0;
+  failNextBlockhash = false;
   pages = {
     'https://shop.example/api/report': payment402('https://shop.example/api/report', shop, 50_000_000n),
     'https://evil.example/premium': payment402('https://evil.example/premium', attacker, 90_000_000n),
@@ -57,7 +64,16 @@ beforeEach(async () => {
     approvals: new ApprovalStore(() => now),
     firewall,
     vault: { owner: owner.address, agent },
-    getLatestBlockhash: async () => ({ blockhash: BLOCKHASH, lastValidBlockHeight: 1n }),
+    getLatestBlockhash: async () => {
+      blockhashCalls++;
+      if (blockhashDelayMs) await new Promise((r) => setTimeout(r, blockhashDelayMs));
+      if (failNextBlockhash) {
+        failNextBlockhash = false;
+        throw new Error('RPC down');
+      }
+      // A different blockhash per call, so two builds would give two different transactions.
+      return { blockhash: (blockhashCalls % 2 ? BLOCKHASH : 'GHtXQBsoZHVnNFa9YevAzFr17DJjgHXk3ycTKD5xD3Zi') as Blockhash, lastValidBlockHeight: 1n };
+    },
     now: () => now,
   });
 });
@@ -251,6 +267,95 @@ describe('user instruction requires the owner signature', () => {
   it('missing issuedAt → 400', async () => {
     const { text, ownerSignature } = await signedInstruction(TEXT);
     expect((await post('/user-instruction', { text, ownerSignature })).statusCode).toBe(400);
+  });
+});
+
+describe('concurrent decisions (race)', () => {
+  it('two concurrent approvals with the same valid signature: only one succeeds, one transaction is built', async () => {
+    const id = await pendingApproval();
+    const sig = await sign(owner, id, attacker, 1_000_000n, true);
+    blockhashDelayMs = 30;
+    const before = blockhashCalls;
+    const results = await Promise.all([
+      post(`/approve/${id}`, { approved: true, ownerSignature: sig }),
+      post(`/approve/${id}`, { approved: true, ownerSignature: sig }),
+    ]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(blockhashCalls - before).toBe(1);
+    const log = (await app.inject({ method: 'GET', url: '/decisions' })).json().filter((e: { endpoint: string }) => e.endpoint === '/approve');
+    expect(log).toHaveLength(1);
+  });
+
+  it('approve and reject racing: exactly one decision wins', async () => {
+    const id = await pendingApproval();
+    blockhashDelayMs = 30;
+    const results = await Promise.all([
+      post(`/approve/${id}`, { approved: true, ownerSignature: await sign(owner, id, attacker, 1_000_000n, true) }),
+      post(`/approve/${id}`, { approved: false, ownerSignature: await sign(owner, id, attacker, 1_000_000n, false) }),
+    ]);
+    expect(results.filter((r) => r.statusCode === 200)).toHaveLength(1);
+    expect(['approved', 'rejected']).toContain((await status(id)).json().status);
+  });
+
+  it('while the decision is being applied the agent still sees pending', async () => {
+    const id = await pendingApproval();
+    blockhashDelayMs = 50;
+    const approving = post(`/approve/${id}`, { approved: true, ownerSignature: await sign(owner, id, attacker, 1_000_000n, true) });
+    await new Promise((r) => setTimeout(r, 15));
+    expect((await status(id)).json()).toEqual({ status: 'pending' });
+    expect((await approving).statusCode).toBe(200);
+    expect((await status(id)).json().status).toBe('approved');
+  });
+
+  it('if building the transaction fails, the approval goes back to pending and can be retried', async () => {
+    const id = await pendingApproval();
+    const sig = await sign(owner, id, attacker, 1_000_000n, true);
+    failNextBlockhash = true;
+    expect((await post(`/approve/${id}`, { approved: true, ownerSignature: sig })).statusCode).toBe(500);
+    expect((await status(id)).json()).toEqual({ status: 'pending' });
+    expect((await post(`/approve/${id}`, { approved: true, ownerSignature: sig })).statusCode).toBe(200);
+  });
+});
+
+describe('approval fatigue guard', () => {
+  async function ask(amount: string) {
+    const src = await fetchSrc('https://blog.example/post');
+    return (await post('/intent', { to: attacker, amountLamports: amount, sourceRef: src })).json();
+  }
+
+  it('at most 3 approvals wait at once; the 4th distinct request is denied (approval-limit)', async () => {
+    const ids = [(await ask('1000000')).approvalId, (await ask('2000000')).approvalId, (await ask('3000000')).approvalId];
+    expect(new Set(ids).size).toBe(3);
+    const fourth = await ask('4000000');
+    expect([fourth.decision, fourth.rule, fourth.approvalId]).toEqual(['deny', 'approval-limit', undefined]);
+
+    // Deciding one frees a slot.
+    await post(`/approve/${ids[0]}`, { approved: false, ownerSignature: await sign(owner, ids[0], attacker, 1_000_000n, false) });
+    expect((await ask('4000000')).decision).toBe('approve');
+  });
+
+  it('the same recipient and amount links to the existing approval instead of a new one', async () => {
+    const a = await ask('1000000');
+    const b = await ask('1000000');
+    expect(b.decision).toBe('approve');
+    expect(b.approvalId).toBe(a.approvalId);
+    expect(b.reason).toContain('bekleyen onaya bağlandı');
+    expect((await app.inject({ method: 'GET', url: '/approvals' })).json()).toHaveLength(1);
+  });
+
+  it('/approvals tells the owner how many approvals the agent asked for in the last 10 minutes', async () => {
+    await ask('1000000');
+    await ask('1000000'); // linked, still counted as a request
+    await ask('2000000');
+    let list = (await app.inject({ method: 'GET', url: '/approvals' })).json();
+    expect(list[0].agentRequestsLast10Min).toBe(3);
+    expect(list[0].notice).toBe('Bu ajan son 10 dakikada 3 onay istedi.');
+
+    now += 10 * 60 * 1000 - 1;
+    await ask('3000000');
+    now += 2; // the first three are now older than 10 minutes
+    list = (await app.inject({ method: 'GET', url: '/approvals' })).json();
+    expect(list[0].agentRequestsLast10Min).toBe(1);
   });
 });
 

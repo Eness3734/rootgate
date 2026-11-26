@@ -76,11 +76,11 @@ Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
 | --- | --- | --- |
 | `POST /fetch` | `{ url }` | `{ sourceRef, status, content }` |
 | `POST /intent` | `{ to, amountLamports, sourceRef, note }` | `{ decision: 'allow' \| 'approve' \| 'deny', rule, reason, approvalId?, transaction? }` |
-| `POST /approve/:id` | `{ approved: boolean, ownerSignature }` | `{ decision, rule, reason }` — işlem **dönmez**; imza geçersizse 401 |
+| `POST /approve/:id` | `{ approved: boolean, ownerSignature }` | `{ decision, rule, reason }` — işlem **dönmez**; imza geçersizse 401, zaten karar verildiyse/veriliyorsa 409 |
 | `GET /intent/:approvalId` | — | `{ status: 'pending' \| 'approved' \| 'rejected' \| 'expired', transaction? }` (ajan yoklar) |
 | `POST /inspect-tx` | `{ transaction (base64), sourceRef }` | `{ decision, rule, reason, instructions[] }` |
 | `POST /user-instruction` | `{ text, issuedAt, ownerSignature }` | `{ sourceRef, addresses }` (kaynak sınıfı: kullanıcı talimatı); imzasız/geçersiz 401, tekrar 409 |
-| `GET /approvals` | — | bekleyen onaylar (panel için; `approveText`, `domains` dahil) |
+| `GET /approvals` | — | bekleyen onaylar (panel için; `approveText`, `domains`, `agentRequestsLast10Min`, `notice` dahil) |
 | `GET /decisions` | — | kayıtlı kararlar, en yenisi önce |
 
 Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"address-book"`.
@@ -91,6 +91,12 @@ Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"addr
   panelden onaylayınca firewall işlemi **bir kez** kurar ve `approved` + `transaction` olarak yalnızca
   bu uç noktadan verir (panel/kullanıcı aracı işlemi almaz). Tekrar yoklamak aynı işlemi döndürür,
   ikinci bir ödeme oluşmaz; sonuç karardan 10 dakika sonra `expired` olur. `deny` durumunda işlem dönmez.
+- **Onay yorgunluğu koruması:** en fazla 3 onay aynı anda bekler; 4. farklı istek `deny approval-limit`.
+  Aynı alıcı + tutar için gelen istek yeni onay açmaz, bekleyen onayın `approvalId`'sine bağlanır.
+  `/approvals` her kayıtta "bu ajan son 10 dakikada N onay istedi" bilgisini verir.
+- **Karar yarışı:** imza doğrulandıktan hemen sonra (araya `await` girmeden) onay "kararlaştırılıyor"
+  olarak alınır; aynı onaya eşzamanlı ikinci karar 409 alır, işlem bir kez kurulur. İşlem kurulamazsa
+  onay beklemeye geri döner (sahip tekrar deneyebilir). Karar uygulanırken ajan `pending` görür.
 - **Onay imzası:** `ownerSignature`, Vault sahibinin cüzdanıyla UTF-8 mesaj
   `RootGate approve <approvalId> <to> <amountLamports> <true|false>` üzerine attığı Ed25519
   imzası (base58; cüzdanın `signMessage`'ı). Mesaj alıcıyı ve tutarı içerir: kullanıcı neyi
