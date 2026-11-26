@@ -14,21 +14,22 @@ deterministik kurallar verir. Para zincir üstünde bir Vault programında durur
 | Alan | Sahibi | Klasör |
 | --- | --- | --- |
 | Vault programı (Rust + Anchor), Anchor testleri, devnet deploy | Enes | `programs/` (testler: `programs/vault/tests/`) |
-| firewallAgent çekirdeği (TypeScript), demo siteleri, senaryolu ajan, panel (Next.js) | Beytullah | `firewall/`, `demo-sites/`, `agent/`, `app/` |
-| Paylaşılan arayüz (IDL, program adresi) | Enes yazar, Beytullah okur | `shared/` |
+| firewallAgent çekirdeği (TypeScript), demo siteleri, senaryolu ajan | Enes (geçici; Beytullah şu an müsait değil) | `firewall/`, `demo-sites/`, `agent/` |
+| Panel (Next.js) | Açık (sahibi belirlenmedi) | `app/` |
+| Paylaşılan arayüz (IDL, program adresi) | Enes yazar, firewall/panel okur | `shared/` |
 
-Bir oturumda sadece sahibi olunan klasörde değişiklik yap. Başka klasöre dokunmak
-gerekiyorsa önce sor.
+Bir oturumda sadece sahibi olunan klasörde değişiklik yap. Başka klasöre ya da sahibi
+belirlenmemiş `app/` klasörüne dokunmak gerekiyorsa önce sor.
 
 ## Fazlar
 
 1. **Vault programı** — `initialize`, `deposit`, `add_allowed`, `remove_allowed`, `set_paused`, `pay` + testler — ✅ TAMAMLANDI (Enes): devnet'te `41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`, IDL `shared/vault.json`, program bilgisi `shared/program.json`
-2. **firewallAgent çekirdeği** — kaynak kaydı + kural motoru + işlem oluşturucu + hazır işlem çözümleyici  ← ŞU ANKİ FAZ (Beytullah)
-3. **Demo siteleri** — sahte satıcı (402 + `payTo`) ve gizli talimatlı saldırgan sayfası (Beytullah)
+2. **firewallAgent çekirdeği** — kaynak kaydı + kural motoru + işlem oluşturucu + hazır işlem çözümleyici + HTTP arayüzü  ← ŞU ANKİ FAZ (Enes, geçici)
+3. **Demo siteleri** — sahte satıcı (402 + `payTo`) ve gizli talimatlı saldırgan sayfası (Enes, geçici)
 4. **Senaryolu ajan** — LLM yok, sabit adımlı script (birlikte)
-5. **Panel** — Next.js tek sayfa, kararlar + cüzdan imzasıyla onay (Beytullah)
-6. Sonra (sunumda "gelecek özellik"): Firecrawl, Supabase, ElevenLabs, USDC/x402, simülasyon,
-   gecikmeli ödeme, Solana Mobile
+5. **Panel** — Next.js tek sayfa, kararlar + cüzdan imzasıyla onay (sahibi açık)
+6. Sonra (sunumda "gelecek özellik"): ElevenLabs, Solana Mobile, USDC/x402, simülasyon,
+   gecikmeli ödeme. (Firecrawl ve Supabase MVP'ye alındı; bkz. "Sponsor teknolojileri".)
 
 Sadece "şu anki faz"ın işini yap; sonraki fazlara ait özellikleri eklemeden önce sor.
 
@@ -68,6 +69,24 @@ Sadece "şu anki faz"ın işini yap; sonraki fazlara ait özellikleri eklemeden 
 ```
 Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
 
+**firewallAgent HTTP arayüzü** (JSON; `amountLamports` string olarak taşınır, `bigint`'e çevrilir):
+
+| Uç nokta | İstek | Yanıt |
+| --- | --- | --- |
+| `POST /fetch` | `{ url }` | `{ sourceRef, status, content }` |
+| `POST /intent` | `{ to, amountLamports, sourceRef, note }` | `{ decision: 'allow' \| 'approve' \| 'deny', rule, reason, approvalId?, transaction? }` |
+| `POST /approve/:id` | `{ approved: boolean }` | allow ise `{ transaction }` |
+| `POST /inspect-tx` | `{ transaction (base64), sourceRef }` | `{ decision, rule, reason, instructions[] }` |
+
+- `/fetch` sayfayı getirir ve içeriği kaynak kaydına bir `sourceRef` ile işler. Ajan, bir adresi
+  hangi kaynaktan aldığını bu `sourceRef` ile bildirir.
+- `/intent` → `approve` ise `approvalId` döner; kullanıcı panelden onaylayınca `/approve/:id`
+  işlemi verir. `deny` durumunda işlem dönmez.
+- `/inspect-tx` satıcının hazır işlemini çözümler (Mimari kararlar'daki izinli/reddedilen
+  talimat listesine göre); işlemi asla olduğu gibi imzalamaz.
+- **`transaction`:** firewall'un kurduğu ve cosigner olarak imzaladığı base64 işlem. Ajan
+  sadece kendi imzasını ekleyip gönderir; işlemi değiştirirse cosigner imzası bozulur.
+
 **Vault `pay(amount: u64)` hesapları:** `vault_config` (PDA, mut), `treasury` (PDA, mut),
 `agent` (Signer), `recipient` (mut), `cosigner` (Signer, isteğe bağlı), `system_program`.
 
@@ -78,6 +97,18 @@ düşer). Anchor'da 6000'den başlayarak bu sırayla numaralanır.
 
 **Teslim:** devnet deploy sonrası `target/idl/vault.json` ve program adresi `shared/` klasörüne
 kopyalanır. Bu isimler değişecekse önce iki geliştirici anlaşır, sonra bu dosya güncellenir.
+
+## Sponsor teknolojileri
+
+- **Firecrawl:** `fetchPage(url)` içinde; `FETCH_MODE=firecrawl|local` (varsayılan `local`).
+  Bulut servisi localhost'a erişemez → Firecrawl ile gezilecek demo siteleri Vercel'de yayında olmalı.
+  Gizli talimatın Firecrawl çıktısında da kaldığı test edilmeli (yoksa saldırı demosu çalışmaz).
+- **Supabase:** `logDecision(...)` içinde; `LOG_MODE=supabase|memory` (varsayılan `memory`).
+  Service role anahtarı sadece sunucuda; tarayıcıya yalnızca anon anahtar gider ve salt okumadır.
+- **Vercel:** `demo-sites/` ve panelin (`app/`) yayını.
+- **ElevenLabs ve Solana Mobile:** MVP dışı, "gelecek" maddesi.
+- **Kural:** internet giderse demo yerel modda (`FETCH_MODE=local`, `LOG_MODE=memory`) çalışmaya
+  devam etmeli. Sponsor servisleri her zaman bir yerel alternatifin arkasında durur.
 
 ## Vault programı (Faz 1)
 
@@ -121,6 +152,7 @@ izinli olmayan adrese ödeme dener → `CosignRequired`).
 
 - Keypair, seed phrase ve API anahtarlarını **asla** koda, loga, commit'e veya sohbete yazma.
 - Test keypair'leri `keys/` klasöründe (gitignore'da).
+- Gerçek ayarlar `.env`'de (gitignore'da). `.env.example` sadece anahtar adlarını boş değerlerle tutar.
 - README'de ve kodda "bu sistem kandırılamaz" gibi iddialar yazma. README'nin başında:
   "Devnet prototipi. Denetlenmedi. Gerçek parayla kullanmayın."
 
@@ -129,6 +161,12 @@ izinli olmayan adrese ödeme dener → `CosignRequired`).
 - Windows + WSL (Ubuntu). Tüm komutlar WSL içinde, proje `~/firewall-agent` altında.
 - Komutlar: `anchor build`, `anchor test`, `anchor deploy --provider.cluster devnet`.
 - Devnet SOL: `solana airdrop 2` veya faucet.solana.com.
+
+## Hackathon kuralları
+
+- README'de 27 Kasım 2026 öncesi (hazırlık) ve sonrası (hackathon süresince) yapılanlar ayrı
+  bölümlerde listelenir.
+- 27 Kasım'da hackathon başlarken mevcut commit'e `hackathon-start` tag'i atılır ve push edilir.
 
 ## Çalışma şekli
 
