@@ -25,3 +25,6 @@ agent/.demo/
 
 # demo server logs
 logs/
+
+# Claude Code local settings
+.claude/settings.local.json

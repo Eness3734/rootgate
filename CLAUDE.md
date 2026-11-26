@@ -15,19 +15,19 @@ deterministik kurallar verir. Para zincir üstünde bir Vault programında durur
 | --- | --- | --- |
 | Vault programı (Rust + Anchor), Anchor testleri, devnet deploy | Enes | `programs/` (testler: `programs/vault/tests/`) |
 | firewallAgent çekirdeği (TypeScript), demo siteleri, senaryolu ajan | Enes (geçici; Beytullah şu an müsait değil) | `firewall/`, `demo-sites/`, `agent/` |
-| Panel (Next.js) | Açık (sahibi belirlenmedi) | `app/` |
+| Panel (Next.js) | Beytullah | `app/` |
 | Paylaşılan arayüz (IDL, program adresi) | Enes yazar, firewall/panel okur | `shared/` |
 
 Bir oturumda sadece sahibi olunan klasörde değişiklik yap. Başka klasöre ya da sahibi
-belirlenmemiş `app/` klasörüne dokunmak gerekiyorsa önce sor.
+`app/` klasörüne (Beytullah) dokunmak gerekiyorsa önce sor.
 
 ## Fazlar
 
-1. **Vault programı** — `initialize`, `deposit`, `add_allowed`, `remove_allowed`, `set_paused`, `pay` + testler — ✅ TAMAMLANDI (Enes): devnet'te `41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`, IDL `shared/vault.json`, program bilgisi `shared/program.json`
-2. **firewallAgent çekirdeği** — kaynak kaydı + kural motoru + işlem oluşturucu + hazır işlem çözümleyici + HTTP arayüzü  ← ŞU ANKİ FAZ (Enes, geçici)
-3. **Demo siteleri** — sahte satıcı (402 + `payTo`) ve gizli talimatlı saldırgan sayfası (Enes, geçici)
-4. **Senaryolu ajan** — LLM yok, sabit adımlı script (birlikte)
-5. **Panel** — Next.js tek sayfa, kararlar + cüzdan imzasıyla onay (sahibi açık)
+1. **Vault programı** — `initialize`, `deposit`, `add_allowed`, `remove_allowed`, `set_paused`, `pay`, `withdraw`, `update_config` + testler — ✅ TAMAMLANDI (Enes): devnet'te `41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`, IDL `shared/vault.json`, program bilgisi `shared/program.json`
+2. **firewallAgent çekirdeği** — kaynak kaydı + kural motoru + işlem oluşturucu + hazır işlem çözümleyici + HTTP arayüzü — ✅ TAMAMLANDI (Enes, geçici)
+3. **Demo siteleri** — sahte satıcı (402 + `payTo`) ve gizli talimatlı saldırgan sayfası — ✅ TAMAMLANDI (Enes, geçici)
+4. **Senaryolu ajan** — LLM yok, sabit adımlı script — ✅ TAMAMLANDI (Enes, geçici)
+5. **Panel** — Next.js tek sayfa, kararlar + cüzdan imzasıyla onay  ← ŞU ANKİ FAZ (Beytullah)
 6. Sonra (sunumda "gelecek özellik"): ElevenLabs, Solana Mobile, USDC/x402, simülasyon,
    gecikmeli ödeme. (Firecrawl ve Supabase MVP'ye alındı; bkz. "Sponsor teknolojileri".)
 
@@ -36,7 +36,12 @@ Sadece "şu anki faz"ın işini yap; sonraki fazlara ait özellikleri eklemeden 
 ## Mimari kararlar (değiştirme, önce sor)
 
 - **Ajan işlem oluşturmaz, niyet bildirir.** İşlemi her zaman firewallAgent kurar.
-- **Ajanın imza anahtarı LLM'de değil**, firewallAgent'ın imza servisinde durur.
+- **Ajanın imza anahtarı LLM'de değil**, ajan sürecinin kendi anahtar dosyasında durur
+  (`AGENT_KEYPAIR_PATH`); ajan yalnızca firewall'un kurup ek imzaladığı işlemi imzalar. Firewall'un
+  cosigner anahtarı (`FIREWALL_KEYPAIR_PATH`) yalnızca firewall sunucusunda kullanılır; sahip
+  cüzdanı yalnızca sahip araçlarında. Demoda üç anahtar da aynı makinede (`keys/`); üretimde firewall
+  anahtarı ayrı bir makinede ya da KMS/HSM'de durmalı, çünkü ajan makinesi ele geçirilirse iki anahtar
+  birlikte allowlist dışına limitler dahilinde ödeme yapabilir.
 - **Para Vault'ta durur.** Her ödeme Vault'un `pay` talimatıyla yapılır.
 - **Satıcının hazır işlemi asla olduğu gibi imzalanmaz.** İçinden ödeme niyeti (alıcı, miktar)
   çıkarılır, ödeme Vault üzerinden yapılır. İzinli talimatlar: System Transfer (niyet olarak),
@@ -136,8 +141,9 @@ Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"addr
 
 **Hata kodları:** `Paused`, `NotAgent`, `OverTxLimit`, `OverDailyLimit`, `CosignRequired`,
 `AllowlistFull`, `InvalidLimits` (initialize: limit 0 ya da per_tx > daily),
-`InvalidAmount` (miktar 0), `InsufficientFunds` (ödeme sonrası Treasury rent minimumunun altına
-düşer). Anchor'da 6000'den başlayarak bu sırayla numaralanır.
+`InvalidAmount` (miktar 0), `InsufficientFunds` (ödeme/çekim sonrası Treasury rent minimumunun
+altına düşer), `InvalidRecipient` (pay'de alıcı Treasury'nin kendisi). Anchor'da 6000'den
+başlayarak bu sırayla numaralanır (6000–6009).
 
 **Teslim:** devnet deploy sonrası `target/idl/vault.json` ve program adresi `shared/` klasörüne
 kopyalanır. Bu isimler değişecekse önce iki geliştirici anlaşır, sonra bu dosya güncellenir.
@@ -206,23 +212,36 @@ talimata hep uyar). `npm run agent -- --mode unprotected|protected|bypass`.
 
 ## Vault programı (Faz 1)
 
-**Roller:** owner (sahip), agent (sadece `pay`), firewall signer (yabancı adrese ek imza).
+**Roller:** owner (sahip: ayarlar, `withdraw`, `update_config`, acil durdurma), agent (sadece `pay`),
+firewall signer (yabancı adrese ek imza).
 
 **Hesaplar:**
 - `VaultConfig` PDA — seeds: `["vault", owner]` — owner, agent, firewall_signer,
   per_tx_limit, daily_limit, spent_today, day_start, paused, allowlist (en fazla 10), bump
 - `Treasury` PDA — seeds: `["treasury", vault_config]` — SOL burada tutulur
 
-**Talimatlar:** `initialize`, `deposit`, `add_allowed`, `remove_allowed`, `set_paused`, `pay`.
+**Talimatlar:** `initialize`, `deposit`, `add_allowed`, `remove_allowed`, `set_paused`, `pay`,
+`withdraw`, `update_config`.
+- `withdraw(amount)`: yalnızca owner; paused iken de çalışır; Treasury rent tabanının altına inmez
+  (`InsufficientFunds`); günlük sayaca dokunmaz. Araç: `npm run withdraw -- <lamport>`.
+- `update_config(agent?, firewall_signer?, per_tx_limit?, daily_limit?)`: yalnızca owner; `None`
+  olan değer değişmez; sonuç limitleri `initialize` ile aynı `InvalidLimits` kontrolünden geçer.
+  Kaybolan ya da sızan ajan / firewall anahtarını değiştirmek için.
+- `set_paused`: `npm run pause` / `npm run unpause`.
+- `VaultConfig` düzeni değişirse mevcut kasa okunamaz; program yalnızca aynı düzenle yerinde upgrade edilir.
 
-**`pay` kontrolleri (bu sırayla):**
-1. `paused` ise reddet → `Paused`
-2. İmzalayan kayıtlı agent mı (`has_one`) → `NotAgent`
-3. `amount <= per_tx_limit` → `OverTxLimit`
-4. 24 saat geçtiyse günlük sayacı sıfırla (`Clock::get()`)
-5. `spent_today + amount <= daily_limit`, `checked_add` ile → `OverDailyLimit`
-6. Alıcı allowlist'te değilse firewall signer **veya** owner ek imzası şart → `CosignRequired`
-7. SOL'ü Treasury'den gönder, sayacı güncelle
+**`pay` kontrolleri (bu sırayla; hesap kısıtları handler'dan önce çalışır):**
+1. `paused` ise reddet → `Paused` (`vault_config` alanındaki `constraint`)
+2. İmzalayan kayıtlı agent mı → `NotAgent` (`agent` alanındaki `constraint`; `has_one` ile aynı
+   kontrol, ama `has_one` Anchor'da `constraint`'ten önce çalıştığı için 1. adımın önüne geçerdi)
+3. Alıcı Treasury'nin kendisi olamaz → `InvalidRecipient` (`recipient` alanındaki `constraint`)
+4. `amount > 0` → `InvalidAmount`
+5. `amount <= per_tx_limit` → `OverTxLimit`
+6. 24 saat geçtiyse günlük sayacı sıfırla (`Clock::get()`, `checked_sub`)
+7. `spent_today + amount <= daily_limit`, `checked_add` ile → `OverDailyLimit`
+8. Alıcı allowlist'te değilse firewall signer **veya** owner ek imzası şart → `CosignRequired`
+9. Ödeme sonrası Treasury rent tabanının altına düşmemeli → `InsufficientFunds`
+10. SOL'ü Treasury'den doğrudan lamport taşıyarak gönder, sayacı güncelle
 
 Her kural için ayrı test: bir başarılı ödeme + her hata kodu + bypass testi (ajan, ek imzasız,
 izinli olmayan adrese ödeme dener → `CosignRequired`).
