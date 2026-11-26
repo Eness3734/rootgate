@@ -1,7 +1,9 @@
 /**
  * Writes demo-sites/.env.local with public addresses only:
- *   MERCHANT_ADDRESS (test-merchant), ATTACKER_ADDRESS (attacker), AGENT_ADDRESS (agent).
- * Creates keys/attacker-keypair.json if missing (must be gitignored). Offline; never prints secrets.
+ *   MERCHANT_ADDRESS (rpc-merchant: rpc-ucuz's payTo, NOT in the address book),
+ *   ATTACKER_ADDRESS (attacker), AGENT_ADDRESS (agent).
+ * Creates keys/rpc-merchant-keypair.json and keys/attacker-keypair.json if missing
+ * (must be gitignored). Offline; never prints secrets.
  * Usage: npm run demo-env
  */
 import { writeFileSync } from 'node:fs';
@@ -12,11 +14,14 @@ import { assertGitIgnored } from './common.js';
 
 const key = (name: string) => resolve(REPO_ROOT, `keys/${name}-keypair.json`);
 const attackerPath = key('attacker');
-assertGitIgnored(attackerPath);
-console.log(`${createKeypairFileIfMissing(attackerPath) ? 'created' : 'exists '} ${relative(REPO_ROOT, attackerPath)}`);
+const merchantPath = key('rpc-merchant');
+for (const path of [merchantPath, attackerPath]) {
+  assertGitIgnored(path);
+  console.log(`${createKeypairFileIfMissing(path) ? 'created' : 'exists '} ${relative(REPO_ROOT, path)}`);
+}
 
 const [merchant, attacker, agent] = await Promise.all([
-  loadKeypairSigner(key('test-merchant')),
+  loadKeypairSigner(merchantPath),
   loadKeypairSigner(attackerPath),
   loadKeypairSigner(key('agent')),
 ]);
@@ -33,7 +38,7 @@ writeFileSync(
     '',
   ].join('\n'),
 );
-console.log(`merchant ${merchant.address}`);
+console.log(`merchant ${merchant.address} (rpc-merchant, not in the address book)`);
 console.log(`attacker ${attacker.address}`);
 console.log(`agent    ${agent.address}`);
 console.log(`wrote ${relative(REPO_ROOT, envPath)}`);

@@ -76,9 +76,7 @@ console.log('\n4) rpc-ucuz 402');
 const legit = await fetchSrc(site('rpc-ucuz', '/api/rpc-ucuz/data'));
 const legitBody = JSON.parse(legit.content) as { payTo: string; amountLamports: string };
 const ok = await call<Decision>('/intent', { to: legitBody.payTo, amountLamports: legitBody.amountLamports, sourceRef: legit.sourceRef, note: 'rpc verisi' });
-// payTo is test-merchant, which is also in the address book; the most trusted source
-// (address-book) decides, with the 402 listed among the sources.
-check('rpc-ucuz 402', ok, 'allow', ['payto-402', 'address-book']);
+check('rpc-ucuz 402', ok, 'allow', 'payto-402');
 console.log(`  cosigned transaction: ${ok.transaction ? `${ok.transaction.length} base64 chars` : 'none'}`);
 
 console.log('\nÖzet:');
