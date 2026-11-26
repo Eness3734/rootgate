@@ -50,4 +50,24 @@ pub mod vault {
     pub fn pay(ctx: Context<Pay>, amount: u64) -> Result<()> {
         crate::instructions::pay::handle_pay(ctx, amount)
     }
+
+    pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
+        crate::instructions::withdraw::handle_withdraw(ctx, amount)
+    }
+
+    pub fn update_config(
+        ctx: Context<OwnerOnly>,
+        agent: Option<Pubkey>,
+        firewall_signer: Option<Pubkey>,
+        per_tx_limit: Option<u64>,
+        daily_limit: Option<u64>,
+    ) -> Result<()> {
+        crate::instructions::admin::handle_update_config(
+            ctx,
+            agent,
+            firewall_signer,
+            per_tx_limit,
+            daily_limit,
+        )
+    }
 }

@@ -293,7 +293,8 @@
         {
           "name": "recipient",
           "docs": [
-            "for this recipient is decided in the handler from the allowlist."
+            "for this recipient is decided in the handler from the allowlist.",
+            "The treasury cannot pay itself (that would only burn the daily budget)."
           ],
           "writable": true
         },
@@ -417,6 +418,151 @@
           "type": "bool"
         }
       ]
+    },
+    {
+      "name": "update_config",
+      "discriminator": [
+        29,
+        158,
+        252,
+        191,
+        10,
+        83,
+        219,
+        99
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "vault_config"
+          ]
+        },
+        {
+          "name": "vault_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "agent",
+          "type": {
+            "option": "pubkey"
+          }
+        },
+        {
+          "name": "firewall_signer",
+          "type": {
+            "option": "pubkey"
+          }
+        },
+        {
+          "name": "per_tx_limit",
+          "type": {
+            "option": "u64"
+          }
+        },
+        {
+          "name": "daily_limit",
+          "type": {
+            "option": "u64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "withdraw",
+      "discriminator": [
+        183,
+        18,
+        70,
+        156,
+        148,
+        109,
+        161,
+        34
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "vault_config"
+          ]
+        },
+        {
+          "name": "vault_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "treasury",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault_config"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
     }
   ],
   "accounts": [
@@ -492,6 +638,11 @@
       "code": 6008,
       "name": "InsufficientFunds",
       "msg": "Treasury would fall below its rent-exempt minimum"
+    },
+    {
+      "code": 6009,
+      "name": "InvalidRecipient",
+      "msg": "The treasury cannot pay itself"
     }
   ],
   "types": [

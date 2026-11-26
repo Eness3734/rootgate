@@ -18,7 +18,10 @@
     "demo-env": "tsx scripts/write-demo-env.ts",
     "e2e:demo": "tsx scripts/e2e-demo.ts",
     "user": "tsx scripts/user.ts",
-    "demo": "tsx scripts/demo.ts"
+    "demo": "tsx scripts/demo.ts",
+    "pause": "tsx scripts/owner.ts pause",
+    "unpause": "tsx scripts/owner.ts unpause",
+    "withdraw": "tsx scripts/owner.ts withdraw"
   },
   "dependencies": {
     "@solana-program/compute-budget": "^0.20.0",

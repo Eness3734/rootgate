@@ -5,7 +5,7 @@
   "rpcUrl": "https://api.devnet.solana.com",
   "idl": "vault.json",
   "upgradeAuthority": "FUDW4QWJcLdFZWstKE1VGbJtvLZs9KSENAP4AqoJhDhu",
-  "deployedSlot": 526197432,
+  "deployedSlot": 526579066,
   "anchorVersion": "1.1.2",
   "explorer": "https://explorer.solana.com/address/41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ?cluster=devnet"
 }

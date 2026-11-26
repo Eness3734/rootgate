@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   AccountRole,
   generateKeyPairSigner,
+  getAddressDecoder,
   getBase58Decoder,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
@@ -48,6 +49,33 @@ describe('vault IDL encoding', () => {
     // Missing optional cosigner → program address placeholder.
     expect(ix.accounts![4]).toEqual({ address: VAULT_PROGRAM_ADDRESS, role: AccountRole.READONLY });
     expect(ix.accounts![5]!.address).toBe('11111111111111111111111111111111');
+  });
+
+  it('encodes update_config Option args as Borsh (0 = None, 1 + value = Some)', () => {
+    const ix = buildVaultInstruction(
+      'update_config',
+      { owner, vault_config: owner },
+      { agent: recipient, per_tx_limit: 7n }, // firewall_signer and daily_limit omitted → None
+    );
+    const disc = VAULT_IDL.instructions.find((i) => i.name === 'update_config')!.discriminator;
+    const data = new Uint8Array(ix.data!);
+    expect([...data.slice(0, 8)]).toEqual(disc);
+    expect(data[8]).toBe(1); // agent: Some
+    expect(getAddressDecoder().decode(data.slice(9, 41))).toBe(recipient);
+    expect(data[41]).toBe(0); // firewall_signer: None
+    expect(data[42]).toBe(1); // per_tx_limit: Some
+    expect(getU64Decoder().decode(data.slice(43, 51))).toBe(7n);
+    expect(data[51]).toBe(0); // daily_limit: None
+    expect(data.length).toBe(52);
+  });
+
+  it('the shared IDL has the owner tools and the pay accounts the firewall relies on', () => {
+    const names = VAULT_IDL.instructions.map((i) => i.name);
+    expect(names).toEqual(expect.arrayContaining(['withdraw', 'update_config', 'set_paused', 'pay']));
+    const pay = VAULT_IDL.instructions.find((i) => i.name === 'pay')!;
+    expect(pay.accounts.map((a) => a.name)).toEqual(['vault_config', 'treasury', 'agent', 'recipient', 'cosigner', 'system_program']);
+    const withdraw = VAULT_IDL.instructions.find((i) => i.name === 'withdraw')!;
+    expect(withdraw.accounts.map((a) => a.name)).toEqual(['owner', 'vault_config', 'treasury']);
   });
 
   it('derives PDAs with the same seeds as the IDL', async () => {

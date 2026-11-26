@@ -34,7 +34,8 @@ pub struct Pay<'info> {
 
     /// CHECK: Any wallet may receive SOL. Whether a co-signature is required
     /// for this recipient is decided in the handler from the allowlist.
-    #[account(mut)]
+    /// The treasury cannot pay itself (that would only burn the daily budget).
+    #[account(mut, constraint = recipient.key() != treasury.key() @ VaultError::InvalidRecipient)]
     pub recipient: UncheckedAccount<'info>,
 
     /// Optional extra signer: must be the firewall signer or the owner when the
