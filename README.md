@@ -35,7 +35,7 @@ AI agents increasingly pay on a user's behalf. They also read untrusted text all
 4. **On-chain Vault.** Funds live in an Anchor program on devnet, not in the agent's wallet.
    - Per-transaction and daily limits.
    - Paying a recipient that is not allowlisted requires a **co-signature** from the firewall or the owner. An agent that skips the firewall is refused by the chain itself (`CosignRequired`).
-   - The owner can **pause** all payments at once.
+   - The owner can **pause** all payments at once (`npm run pause` / `npm run unpause`), **withdraw** funds back to their wallet even while paused (`npm run withdraw -- <lamports>`), and **rotate** the agent key, the firewall key or the limits (`update_config`).
 5. **The owner decides.** Approvals and user instructions are only accepted with the owner's wallet signature, which names the recipient and amount. Each signature is single use and valid for 10 minutes. The approved transaction goes only to the agent, which adds its own signature and sends it.
 
 ```mermaid
@@ -81,6 +81,9 @@ Devnet Vault program: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https://e
    ```bash
    solana config set --url devnet
    solana-keygen new --no-bip39-passphrase   # skip if ~/.config/solana/id.json exists
+   ```
+   ⚠️ `solana-keygen new` prints the **seed phrase to the terminal**. Do not run it while screen sharing or recording, do not paste the output anywhere, and clear the terminal afterwards. (`--silent` skips printing it, but then you have no backup of the phrase.)
+   ```bash
    solana airdrop 2                          # or https://faucet.solana.com
    ```
 2. **Vault program** (already deployed on devnet; build and test locally):
@@ -104,6 +107,7 @@ Devnet Vault program: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https://e
    ```bash
    npm test       # firewall unit and integration tests
    npm run demo   # starts the sites and the firewall, runs all three modes, prints a summary and explorer links (server logs: logs/)
+   npm run pause  # owner tools: pause / unpause / withdraw -- <lamports>
    ```
    Each demo run spends devnet SOL: about 0.05 SOL goes to the attacker in unprotected mode (the owner tops up the agent's hot wallet), and 0.03 SOL leaves the vault for the two legitimate merchants.
 
@@ -119,13 +123,20 @@ Devnet Vault program: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https://e
 - The agent approving its own request, or reusing an old approval or instruction signature.
 
 **What it does not protect against (or only partly):**
-- **A compromised owner wallet or firewall key.** Whoever holds them can approve or co-sign.
+- **A compromised owner wallet or firewall key.** Whoever holds them can approve or co-sign. The owner can pause, withdraw and rotate keys with `update_config`, but only after noticing.
+- **Key placement in this demo.** The agent, firewall and owner keys all live on one machine (`keys/`, `~/.config/solana/id.json`). If that machine is compromised, the agent and firewall keys together can pay any address within the limits. **In production the firewall key must live on a separate machine or in a KMS/HSM**, and the owner key in the owner's own wallet.
+- **A compromised firewall.** The on-chain allowlist is empty in the demo, so every non-allowlisted payment relies on the firewall's co-signature. Against a firewall that is itself compromised, the on-chain protection is only the per-transaction and daily limits (and the owner's pause).
+- **Misconfiguration.** The Vault does not stop the owner from setting the agent key equal to the firewall or owner key, which would let the agent co-sign its own payments.
 - **Losses within the limits.** An allowed recipient can still receive up to the per-transaction and daily limits.
 - **A trusted source going bad.** If an address-book entry or a domain the user named is malicious or gets compromised, payments to it are allowed.
 - **The owner approving a bad request.** The panel shows where the address came from, but the final decision is a human one.
 - **Anything off chain after payment.** Merchants' payment checks are not verified on chain in the demo, and the agent's own actions outside payments are out of scope.
 - **Scope of this prototype.** It handles native SOL only and is not audited. State such as sources, approvals and logs is kept in memory. There is no general rate limiting (only a cap of 3 pending approvals, with duplicates linked) and no authentication on the read endpoints. The firewall listens only on 127.0.0.1.
 - **The fixed demo nonce.** The demo's prebuilt "attack 2" transaction uses a fixed nonce, so it is signed in unprotected mode but never sent to the chain.
+- **The agent is scripted, not an LLM.** It obeys the hidden text with regular expressions. The firewall's decisions do not depend on which model the agent uses, but the demo does not show a real model being fooled.
+- **Domain trust is still trust.** A 402 is trusted if its host (or a parent host) appears as a full URL in an owner-signed instruction. If that site is malicious or gets compromised, its 402 is allowed within the limits.
+- **Approval fatigue is reduced, not solved.** At most 3 approvals wait at once and duplicates are linked, but an owner who approves without reading can still lose funds within the limits.
+- **No offline fallback yet.** The demo needs devnet; if the network is down, payments cannot be shown (a localnet mode is planned).
 
 No security tool makes an agent impossible to fool. RootGate narrows what a fooled agent can do with money.
 
@@ -144,12 +155,12 @@ No security tool makes an agent impossible to fool. RootGate narrows what a fool
 The starting point for hackathon work is the `hackathon-start` tag.
 
 **Built before the hackathon (until 26 Nov 2026)**
-- **Phase 1:** Vault program with `initialize`, `deposit`, `add_allowed`, `remove_allowed`, `set_paused` and `pay`. It enforces limits, a 24-hour window, the co-signature rule and a rent floor. 23 LiteSVM tests; deployed to devnet.
+- **Phase 1:** Vault program with `initialize`, `deposit`, `add_allowed`, `remove_allowed`, `set_paused`, `pay`, and the owner tools `withdraw` and `update_config`. It enforces limits, a 24-hour window, the co-signature rule and a rent floor. 34 LiteSVM tests; deployed to devnet and upgraded in place.
 - **Phase 2:** firewallAgent core.
   - Source registry and deterministic rule engine.
   - Vault `pay` builder co-signed by the firewall, and a transaction inspector.
   - Owner-signed approvals and instructions.
-  - HTTP API and devnet setup script; 80 tests.
+  - HTTP API, devnet setup and owner scripts; 113 tests (plus 7 agent tests).
 - **Phase 3:** demo sites, each on its own hostname.
 - **Phase 4:** scripted agent with three modes and a one-command devnet demo.
 
@@ -198,7 +209,7 @@ AI ajanları giderek daha sık kullanıcı adına ödeme yapıyor. Aynı zamanda
 4. **Zincir üstü Vault.** Para ajanın cüzdanında değil, devnet'teki bir Anchor programında durur.
    - İşlem başı ve günlük limit var.
    - Allowlist'te olmayan bir alıcıya ödeme için firewall'un ya da sahibin **ek imzası** gerekir. Firewall'u atlayan bir ajanı zincirin kendisi reddeder (`CosignRequired`).
-   - Sahip bütün ödemeleri tek hamlede **durdurabilir**.
+   - Sahip bütün ödemeleri tek hamlede **durdurabilir** (`npm run pause` / `npm run unpause`), duraklatılmışken bile parayı kendi cüzdanına **çekebilir** (`npm run withdraw -- <lamport>`) ve ajan anahtarını, firewall anahtarını ya da limitleri **değiştirebilir** (`update_config`).
 5. **Karar sahibindir.** Onaylar ve kullanıcı talimatları yalnızca sahibin cüzdan imzasıyla kabul edilir; imzalanan mesaj alıcıyı ve tutarı içerir. Her imza tek kullanımlıktır ve 10 dakika geçerlidir. Onaylanan işlem yalnızca ajana gider; ajan kendi imzasını ekleyip gönderir.
 
 ```mermaid
@@ -244,6 +255,9 @@ Devnet Vault programı: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https:/
    ```bash
    solana config set --url devnet
    solana-keygen new --no-bip39-passphrase   # ~/.config/solana/id.json varsa atla
+   ```
+   ⚠️ `solana-keygen new` **seed phrase'i terminale basar**. Ekran paylaşırken ya da kayıt alırken çalıştırma, çıktıyı hiçbir yere yapıştırma ve sonra terminali temizle. (`--silent` basmaz, ama o zaman ifadenin yedeği olmaz.)
+   ```bash
    solana airdrop 2                          # ya da https://faucet.solana.com
    ```
 2. **Vault programı** (devnet'te zaten deploy edildi; yerelde derleyip test etmek için):
@@ -267,6 +281,7 @@ Devnet Vault programı: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https:/
    ```bash
    npm test       # firewall birim ve entegrasyon testleri
    npm run demo   # siteleri ve firewall'u başlatır, üç modu çalıştırır, özet ve explorer linklerini basar (sunucu logları: logs/)
+   npm run pause  # sahip araçları: pause / unpause / withdraw -- <lamport>
    ```
    Her demo çalıştırması devnet SOL'ü harcar: korumasız modda yaklaşık 0,05 SOL saldırgana gider (ajanın sıcak cüzdanını sahip doldurur), kasadan da iki meşru satıcıya 0,03 SOL ödenir.
 
@@ -282,13 +297,20 @@ Devnet Vault programı: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https:/
 - Ajanın kendi isteğini onaylaması ya da eski bir onay veya talimat imzasını tekrar kullanması.
 
 **Neye karşı korumaz (ya da kısmen korur):**
-- **Sahip cüzdanının ya da firewall anahtarının ele geçirilmesi.** Bu anahtarlara sahip olan onay ve ek imza verebilir.
+- **Sahip cüzdanının ya da firewall anahtarının ele geçirilmesi.** Bu anahtarlara sahip olan onay ve ek imza verebilir. Sahip durdurabilir, parayı çekebilir ve `update_config` ile anahtarları değiştirebilir, ama ancak fark ettikten sonra.
+- **Bu demoda anahtarların yeri.** Ajan, firewall ve sahip anahtarları aynı makinede (`keys/`, `~/.config/solana/id.json`). Makine ele geçirilirse ajan ve firewall anahtarları birlikte limitler dahilinde herhangi bir adrese ödeme yapabilir. **Üretimde firewall anahtarı ayrı bir makinede ya da KMS/HSM'de durmalı**, sahip anahtarı da sahibin kendi cüzdanında.
+- **Firewall'un kendisinin ele geçirilmesi.** Demoda zincirdeki allowlist boş; allowlist dışındaki her ödeme firewall'un ek imzasına dayanıyor. Ele geçirilmiş bir firewall'a karşı zincirdeki koruma yalnızca işlem başı ve günlük limitler (ve sahibin durdurması).
+- **Yanlış yapılandırma.** Vault, sahibin ajan anahtarını firewall ya da sahip anahtarıyla aynı yapmasını engellemiyor; bu, ajanın kendi ödemesine ek imza atabilmesi demek.
 - **Limitler içindeki kayıplar.** İzin verilen bir alıcı, işlem başı ve günlük limite kadar ödeme alabilir.
 - **Güvenilen bir kaynağın bozulması.** Adres defterindeki bir girdi ya da kullanıcının bahsettiği bir domain kötü niyetliyse ya da ele geçirilmişse, ona ödeme geçer.
 - **Sahibin kötü bir isteği onaylaması.** Panel adresin nereden geldiğini gösterir, ama son karar insanındır.
 - **Ödemeden sonra zincir dışında olanlar.** Demoda satıcıların ödeme kontrolü zincirde doğrulanmıyor; ajanın ödeme dışındaki eylemleri de kapsam dışında.
 - **Bu prototipin kapsamı.** Yalnızca native SOL destekleniyor ve kod denetlenmedi. Kaynaklar, onaylar ve kayıtlar gibi durum bilgileri hafızada tutuluyor. Genel bir hız sınırı yok (yalnızca en fazla 3 bekleyen onay sınırı var, aynı istekler birleştiriliyor) ve okuma uç noktalarında kimlik doğrulama yok. Firewall yalnızca 127.0.0.1'i dinliyor.
 - **Sabit demo nonce'u.** Demodaki hazır "saldırı 2" işlemi sabit bir nonce kullanıyor; korumasız modda imzalanıyor ama zincire gönderilmiyor.
+- **Ajan bir script, LLM değil.** Gizli metne regex'le uyuyor. Firewall'un kararları ajanın hangi modeli kullandığına bağlı değil, ama demo gerçek bir modelin kandırıldığını göstermiyor.
+- **Domain güveni yine de bir güven.** Bir 402'nin host'u (ya da üst host'u) sahip imzalı bir talimatta tam URL olarak geçiyorsa güveniliyor. O site kötü niyetliyse ya da ele geçirilirse 402'si limitler dahilinde geçer.
+- **Onay yorgunluğu azaltıldı, çözülmedi.** En fazla 3 onay aynı anda bekliyor ve aynı istekler birleştiriliyor, ama okumadan onaylayan bir sahip limitler dahilinde para kaybedebilir.
+- **Henüz internetsiz yedek mod yok.** Demo devnet'e ihtiyaç duyuyor; ağ yoksa ödemeler gösterilemez (localnet modu planlandı).
 
 Hiçbir güvenlik aracı bir ajanı kandırılamaz yapmaz. RootGate, kandırılmış bir ajanın parayla yapabileceklerini daraltır.
 
@@ -307,12 +329,12 @@ Hiçbir güvenlik aracı bir ajanı kandırılamaz yapmaz. RootGate, kandırılm
 Hackathon çalışmalarının başlangıç noktası `hackathon-start` tag'idir.
 
 **Hackathon öncesinde yapılanlar (26 Kasım 2026'ya kadar)**
-- **Faz 1:** `initialize`, `deposit`, `add_allowed`, `remove_allowed`, `set_paused` ve `pay` talimatlarıyla Vault programı. Limitler, 24 saatlik pencere, ek imza kuralı ve rent tabanı uygulanıyor. 23 LiteSVM testi var; devnet'e deploy edildi.
+- **Faz 1:** `initialize`, `deposit`, `add_allowed`, `remove_allowed`, `set_paused`, `pay` ve sahip araçları `withdraw` ile `update_config` talimatlarıyla Vault programı. Limitler, 24 saatlik pencere, ek imza kuralı ve rent tabanı uygulanıyor. 34 LiteSVM testi var; devnet'e deploy edildi ve yerinde güncellendi.
 - **Faz 2:** firewallAgent çekirdeği.
   - Kaynak kaydı ve deterministik kural motoru.
   - Firewall ek imzalı Vault `pay` kurucu ve işlem çözümleyici.
   - Sahip imzalı onay ve talimatlar.
-  - HTTP API ve devnet kurulum scripti; 80 test.
+  - HTTP API, devnet kurulum ve sahip scriptleri; 113 test (ve 7 ajan testi).
 - **Faz 3:** demo siteleri, her biri kendi alan adında.
 - **Faz 4:** üç modlu senaryolu ajan ve tek komutluk devnet demosu.
 

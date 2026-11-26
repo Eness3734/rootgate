@@ -20,4 +20,6 @@ pub enum VaultError {
     InvalidAmount,
     #[msg("Treasury would fall below its rent-exempt minimum")]
     InsufficientFunds,
+    #[msg("The treasury cannot pay itself")]
+    InvalidRecipient,
 }

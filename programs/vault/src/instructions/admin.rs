@@ -44,3 +44,27 @@ pub fn handle_set_paused(ctx: Context<OwnerOnly>, paused: bool) -> Result<()> {
     ctx.accounts.vault_config.paused = paused;
     Ok(())
 }
+
+/// Changes the agent, the firewall signer and/or the limits. `None` keeps the current
+/// value. The resulting limits must pass the same check as `initialize`.
+pub fn handle_update_config(
+    ctx: Context<OwnerOnly>,
+    agent: Option<Pubkey>,
+    firewall_signer: Option<Pubkey>,
+    per_tx_limit: Option<u64>,
+    daily_limit: Option<u64>,
+) -> Result<()> {
+    let config = &mut ctx.accounts.vault_config;
+    let per_tx = per_tx_limit.unwrap_or(config.per_tx_limit);
+    let daily = daily_limit.unwrap_or(config.daily_limit);
+    VaultConfig::validate_limits(per_tx, daily)?;
+    if let Some(agent) = agent {
+        config.agent = agent;
+    }
+    if let Some(firewall_signer) = firewall_signer {
+        config.firewall_signer = firewall_signer;
+    }
+    config.per_tx_limit = per_tx;
+    config.daily_limit = daily;
+    Ok(())
+}

@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
 
-use crate::constants::MAX_ALLOWLIST;
+use crate::{constants::MAX_ALLOWLIST, error::VaultError};
 
 /// Per-owner vault settings. PDA seeds: ["vault", owner].
 #[account]
@@ -28,4 +28,15 @@ pub struct VaultConfig {
 #[derive(InitSpace)]
 pub struct Treasury {
     pub bump: u8,
+}
+
+impl VaultConfig {
+    /// Limits must be non-zero and the per-transaction limit cannot exceed the daily one.
+    pub fn validate_limits(per_tx_limit: u64, daily_limit: u64) -> Result<()> {
+        require!(
+            per_tx_limit > 0 && daily_limit > 0 && per_tx_limit <= daily_limit,
+            VaultError::InvalidLimits
+        );
+        Ok(())
+    }
 }

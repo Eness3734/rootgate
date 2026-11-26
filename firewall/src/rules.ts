@@ -68,10 +68,9 @@ export function evaluateIntent(input: unknown, registry: SourceRegistry): Decisi
     return deny('not-in-source', reason, [], intent);
   }
 
+  // Never empty: the cited record matched above and allMatches includes it.
+  // (An address in no record at all is already denied as not-in-source.)
   const matches = registry.allMatches(intent.to);
-  if (matches.length === 0) {
-    return deny('no-record', 'Adres hiçbir kayıtta yok.', [], intent);
-  }
   const bestRank = Math.min(...matches.map((m) => CLASS_RANK[m.class]));
   const best = matches.filter((m) => CLASS_RANK[m.class] === bestRank);
   const sources = `Kaynaklar: ${describe(matches)}.`;

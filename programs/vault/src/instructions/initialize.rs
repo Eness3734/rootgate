@@ -2,7 +2,6 @@ use anchor_lang::prelude::*;
 
 use crate::{
     constants::{TREASURY_SEED, VAULT_SEED},
-    error::VaultError,
     state::{Treasury, VaultConfig},
 };
 
@@ -39,10 +38,7 @@ pub fn handle_initialize(
     per_tx_limit: u64,
     daily_limit: u64,
 ) -> Result<()> {
-    require!(
-        per_tx_limit > 0 && daily_limit > 0 && per_tx_limit <= daily_limit,
-        VaultError::InvalidLimits
-    );
+    VaultConfig::validate_limits(per_tx_limit, daily_limit)?;
 
     let config = &mut ctx.accounts.vault_config;
     config.owner = ctx.accounts.owner.key();

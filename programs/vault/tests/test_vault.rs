@@ -675,3 +675,207 @@ fn pay_below_rent_fails() {
     v.pay(shop, PAY).expect("draining down to the rent floor is allowed");
     assert_eq!(v.balance(&v.treasury), rent_floor);
 }
+
+// ---------- owner tools: withdraw, update_config ----------
+
+fn ix_withdraw(signer: &Pubkey, vault_config: Pubkey, treasury: Pubkey, amount: u64) -> Instruction {
+    Instruction::new_with_bytes(
+        vault::id(),
+        &vault::instruction::Withdraw { amount }.data(),
+        vault::accounts::Withdraw {
+            owner: *signer,
+            vault_config,
+            treasury,
+        }
+        .to_account_metas(None),
+    )
+}
+
+fn ix_update_config(
+    signer: &Pubkey,
+    vault_config: Pubkey,
+    agent: Option<Pubkey>,
+    firewall_signer: Option<Pubkey>,
+    per_tx_limit: Option<u64>,
+    daily_limit: Option<u64>,
+) -> Instruction {
+    ix_owner_only(
+        signer,
+        vault_config,
+        vault::instruction::UpdateConfig { agent, firewall_signer, per_tx_limit, daily_limit }.data(),
+    )
+}
+
+impl Vault {
+    fn withdraw(&mut self, signer: &Keypair, amount: u64) -> TransactionResult {
+        let ix = ix_withdraw(&signer.pubkey(), self.vault_config, self.treasury, amount);
+        send(&mut self.svm, ix, &[signer])
+    }
+
+    fn update(&mut self, agent: Option<Pubkey>, firewall: Option<Pubkey>, per_tx: Option<u64>, daily: Option<u64>) -> TransactionResult {
+        let ix = ix_update_config(&self.owner.pubkey(), self.vault_config, agent, firewall, per_tx, daily);
+        let owner = self.owner.insecure_clone();
+        send(&mut self.svm, ix, &[&owner])
+    }
+
+    fn rent_floor(&self) -> u64 {
+        let account = self.svm.get_account(&self.treasury).unwrap();
+        self.svm.minimum_balance_for_rent_exemption(account.data.len())
+    }
+}
+
+#[test]
+fn withdraw_moves_sol_to_owner() {
+    let mut v = setup_vault();
+    let owner = v.owner.insecure_clone();
+    let (treasury_before, owner_before) = (v.balance(&v.treasury), v.balance(&owner.pubkey()));
+
+    v.withdraw(&owner, LAMPORTS_PER_SOL / 2).expect("owner withdraws");
+    assert_eq!(v.balance(&v.treasury), treasury_before - LAMPORTS_PER_SOL / 2);
+    // Owner also paid the fee, so compare with a small tolerance.
+    let gained = v.balance(&owner.pubkey()) - owner_before;
+    assert!(gained > LAMPORTS_PER_SOL / 2 - 10_000 && gained <= LAMPORTS_PER_SOL / 2);
+    // The agent's daily budget is untouched.
+    assert_eq!(v.config().spent_today, 0);
+}
+
+#[test]
+fn withdraw_works_while_paused() {
+    let mut v = setup_vault();
+    v.set_paused(true);
+    let owner = v.owner.insecure_clone();
+    let before = v.balance(&v.treasury);
+    v.withdraw(&owner, PAY).expect("pausing stops the agent, not the owner");
+    assert_eq!(v.balance(&v.treasury), before - PAY);
+}
+
+#[test]
+fn withdraw_keeps_the_rent_floor() {
+    let mut v = setup_vault();
+    let owner = v.owner.insecure_clone();
+    let all = v.balance(&v.treasury) - v.rent_floor();
+
+    let before = v.balance(&v.treasury);
+    let res = v.withdraw(&owner, all + 1);
+    assert_rejected(&v, res, VaultError::InsufficientFunds, before);
+
+    v.withdraw(&owner, all).expect("withdrawing down to the rent floor is allowed");
+    assert_eq!(v.balance(&v.treasury), v.rent_floor());
+}
+
+#[test]
+fn withdraw_zero_fails() {
+    let mut v = setup_vault();
+    let owner = v.owner.insecure_clone();
+    let before = v.balance(&v.treasury);
+    let res = v.withdraw(&owner, 0);
+    assert_rejected(&v, res, VaultError::InvalidAmount, before);
+}
+
+#[test]
+fn withdraw_by_agent_or_stranger_fails() {
+    let mut v = setup_vault();
+    let before = v.balance(&v.treasury);
+    let agent = v.agent.insecure_clone();
+    let stranger = Keypair::new();
+    v.svm.airdrop(&stranger.pubkey(), LAMPORTS_PER_SOL).unwrap();
+    for signer in [&agent, &stranger] {
+        let code = custom_error(v.withdraw(signer, PAY));
+        assert_eq!(code, anchor_lang::error::ErrorCode::ConstraintSeeds as u32);
+    }
+    assert_eq!(v.balance(&v.treasury), before);
+}
+
+#[test]
+fn update_config_rotates_the_agent() {
+    let mut v = setup_vault();
+    let shop = Pubkey::new_unique();
+    v.allow(shop);
+    let new_agent = Keypair::new();
+    v.svm.airdrop(&new_agent.pubkey(), LAMPORTS_PER_SOL).unwrap();
+
+    v.update(Some(new_agent.pubkey()), None, None, None).expect("owner rotates the agent");
+    let c = v.config();
+    assert_eq!(c.agent, new_agent.pubkey());
+    assert_eq!((c.per_tx_limit, c.daily_limit), (PER_TX_LIMIT, DAILY_LIMIT), "limits unchanged");
+
+    let before = v.balance(&v.treasury);
+    let res = v.pay(shop, PAY); // old agent key
+    assert_rejected(&v, res, VaultError::NotAgent, before);
+
+    let ix = v.ix_pay(&new_agent.pubkey(), shop, None, PAY);
+    send(&mut v.svm, ix, &[&new_agent]).expect("new agent can pay");
+}
+
+#[test]
+fn update_config_rotates_the_firewall_signer() {
+    let mut v = setup_vault();
+    let new_firewall = Keypair::new();
+    v.update(None, Some(new_firewall.pubkey()), None, None).unwrap();
+    let agent = v.agent.insecure_clone();
+    let old_firewall = v.firewall.insecure_clone();
+    let unlisted = Pubkey::new_unique();
+
+    let before = v.balance(&v.treasury);
+    let ix = v.ix_pay(&agent.pubkey(), unlisted, Some(old_firewall.pubkey()), PAY);
+    let res = send(&mut v.svm, ix, &[&agent, &old_firewall]);
+    assert_rejected(&v, res, VaultError::CosignRequired, before);
+
+    let ix = v.ix_pay(&agent.pubkey(), unlisted, Some(new_firewall.pubkey()), PAY);
+    send(&mut v.svm, ix, &[&agent, &new_firewall]).expect("new firewall co-signature accepted");
+}
+
+#[test]
+fn update_config_changes_limits_and_keeps_the_check() {
+    let mut v = setup_vault();
+    v.update(None, None, Some(LAMPORTS_PER_SOL / 5), Some(LAMPORTS_PER_SOL)).expect("raise limits");
+    let c = v.config();
+    assert_eq!((c.per_tx_limit, c.daily_limit), (LAMPORTS_PER_SOL / 5, LAMPORTS_PER_SOL));
+
+    // per_tx > daily (only one side changed), zero per_tx, zero daily → InvalidLimits.
+    for (per_tx, daily) in [(Some(2 * LAMPORTS_PER_SOL), None), (Some(0), None), (None, Some(0))] {
+        let code = custom_error(v.update(None, None, per_tx, daily));
+        assert_eq!(code, vault_err(VaultError::InvalidLimits), "{per_tx:?}/{daily:?}");
+    }
+    let c = v.config();
+    assert_eq!((c.per_tx_limit, c.daily_limit), (LAMPORTS_PER_SOL / 5, LAMPORTS_PER_SOL), "unchanged after failures");
+}
+
+#[test]
+fn update_config_by_agent_fails() {
+    let mut v = setup_vault();
+    let agent = v.agent.insecure_clone();
+    let ix = ix_update_config(&agent.pubkey(), v.vault_config, Some(agent.pubkey()), None, Some(u64::MAX), Some(u64::MAX));
+    let code = custom_error(send(&mut v.svm, ix, &[&agent]));
+    assert_eq!(code, anchor_lang::error::ErrorCode::ConstraintSeeds as u32);
+    assert_eq!(v.config().per_tx_limit, PER_TX_LIMIT);
+}
+
+#[test]
+fn owner_only_instructions_reject_the_agent() {
+    // set_paused and remove_allowed share OwnerOnly with add_allowed; check them too.
+    let mut v = setup_vault();
+    let shop = Pubkey::new_unique();
+    v.allow(shop);
+    let agent = v.agent.insecure_clone();
+    for ix in [
+        ix_set_paused(&agent.pubkey(), v.vault_config, true),
+        ix_remove_allowed(&agent.pubkey(), v.vault_config, shop),
+    ] {
+        let code = custom_error(send(&mut v.svm, ix, &[&agent]));
+        assert_eq!(code, anchor_lang::error::ErrorCode::ConstraintSeeds as u32);
+    }
+    assert!(!v.config().paused);
+    assert_eq!(allowlist(&v.svm, &v.vault_config), vec![shop]);
+}
+
+#[test]
+fn pay_to_the_treasury_itself_fails() {
+    let mut v = setup_vault();
+    let treasury = v.treasury;
+    v.allow(treasury);
+    let before = v.balance(&treasury);
+    let res = v.pay(treasury, PAY);
+    assert_rejected(&v, res, VaultError::InvalidRecipient, before);
+    assert_eq!(v.config().spent_today, 0, "daily budget not burned");
+}

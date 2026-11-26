@@ -22,7 +22,7 @@ interface IdlInstruction {
   name: string;
   discriminator: number[];
   accounts: IdlAccount[];
-  args: { name: string; type: string }[];
+  args: { name: string; type: IdlType }[];
 }
 export interface VaultIdl {
   address: string;
@@ -36,7 +36,9 @@ export const VAULT_IDL: VaultIdl = JSON.parse(
 
 export const VAULT_PROGRAM_ADDRESS = VAULT_IDL.address as Address;
 
-export type ArgValue = Address | bigint | boolean;
+type IdlType = string | { option: string };
+
+export type ArgValue = Address | bigint | boolean | null;
 export type AccountInput = Address | TransactionSigner | null;
 
 function idlInstruction(name: string): IdlInstruction {
@@ -45,7 +47,11 @@ function idlInstruction(name: string): IdlInstruction {
   return ix;
 }
 
-function encodeArg(type: string, value: ArgValue): Uint8Array {
+function encodeArg(type: IdlType, value: ArgValue): Uint8Array {
+  if (typeof type === 'object') {
+    // Borsh Option<T>: 0 = None, 1 followed by T = Some.
+    return value === null ? new Uint8Array([0]) : new Uint8Array([1, ...encodeArg(type.option, value)]);
+  }
   switch (type) {
     case 'pubkey':
       return new Uint8Array(getAddressEncoder().encode(value as Address));
@@ -54,7 +60,7 @@ function encodeArg(type: string, value: ArgValue): Uint8Array {
     case 'bool':
       return new Uint8Array([value ? 1 : 0]);
     default:
-      throw new Error(`unsupported IDL arg type ${type}`);
+      throw new Error(`unsupported IDL arg type ${JSON.stringify(type)}`);
   }
 }
 
@@ -81,7 +87,8 @@ export function buildVaultInstruction(
   const data = new Uint8Array([
     ...ix.discriminator,
     ...ix.args.flatMap((a) => {
-      const v = args[a.name];
+      // An omitted Option argument means None.
+      const v = args[a.name] ?? (typeof a.type === 'object' ? null : undefined);
       if (v === undefined) throw new Error(`missing arg ${a.name} for ${name}`);
       return [...encodeArg(a.type, v)];
     }),
