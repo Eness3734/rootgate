@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Address, TransactionSigner } from '@solana/kit';
 import { APPROVAL_TTL_MS, ApprovalStore, approvalText, MAX_PENDING_APPROVALS, verifyOwnerSignature } from './approvals.js';
@@ -22,6 +23,9 @@ export interface ServerDeps {
   /** Clock for signed-instruction freshness (tests inject a fake one). */
   now?: () => number;
 }
+
+const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+const STARTED_AT = new Date().toISOString();
 
 const body = (req: { body: unknown }) =>
   (typeof req.body === 'object' && req.body !== null ? req.body : {}) as Record<string, unknown>;
@@ -175,6 +179,16 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   });
 
   app.get('/decisions', async () => deps.log.listDecisions());
+
+  // Lets the demo runner check that the server answering on the port is the one it
+  // started (runId), not a stale process from an earlier run.
+  app.get('/health', async () => ({
+    name: 'rootgate-firewall',
+    version: VERSION,
+    pid: process.pid,
+    runId: process.env.ROOTGATE_RUN_ID ?? null,
+    startedAt: STARTED_AT,
+  }));
 
   return app;
 }

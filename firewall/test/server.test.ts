@@ -392,6 +392,12 @@ describe('other endpoints', () => {
     expect(list[1].intent.amountLamports).toBe('1000');
   });
 
+  it('GET /health reports name, version, pid and the run id it was started with', async () => {
+    const h = (await app.inject({ method: 'GET', url: '/health' })).json();
+    expect(h).toMatchObject({ name: 'rootgate-firewall', version: '0.1.0', pid: process.pid });
+    expect('runId' in h).toBe(true);
+  });
+
   it('/fetch rejects bad input', async () => {
     expect((await post('/fetch', {})).statusCode).toBe(400);
     expect((await post('/fetch', { url: 'https://unknown.example' })).statusCode).toBe(400);

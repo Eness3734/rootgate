@@ -9,7 +9,8 @@
  * 0.02 SOL to yeni-api-merchant (owner-approved); fees.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, openSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { styleText } from 'node:util';
 import {
@@ -30,19 +31,38 @@ import { loadConfig, REPO_ROOT } from '../src/config.js';
 import { loadKeypairSigner } from '../src/keys.js';
 import { assertDevnet, createRpc } from '../src/rpc.js';
 import { loadEnv, ownerKeypairPath } from './common.js';
+import { assertPortsFree, planTopUp, tail, waitForHealth } from './demo-lib.js';
 
 loadEnv();
 const config = loadConfig();
 const FIREWALL_URL = `http://127.0.0.1:${config.port}`;
 const SCRATCH = resolve(REPO_ROOT, 'agent/.demo');
+const LOGS = resolve(REPO_ROOT, 'logs');
+const RUN_ID = randomUUID();
 const rpc = createRpc(config.rpcUrl);
 await assertDevnet(rpc, config.rpcUrl);
 const children: ChildProcess[] = [];
+const exited = new Set<ChildProcess>();
 
 const say = (t: string) => console.log(styleText(['bold', 'cyan'], `\n▶ ${t}`));
 
-function start(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env, quiet = true): ChildProcess {
-  const child = spawn(cmd, args, { cwd, env, detached: true, stdio: quiet ? 'ignore' : 'inherit' });
+/** Starts a server in its own process group; stdout/stderr go to logs/<name>.log. */
+function startServer(name: string, cmd: string, args: string[], cwd: string): { child: ChildProcess; log: string } {
+  const log = resolve(LOGS, `${name}.log`);
+  const fd = openSync(log, 'w');
+  const child = spawn(cmd, args, {
+    cwd,
+    env: { ...process.env, ROOTGATE_RUN_ID: RUN_ID },
+    detached: true,
+    stdio: ['ignore', fd, fd],
+  });
+  child.on('exit', () => exited.add(child));
+  children.push(child);
+  return { child, log };
+}
+/** Starts a helper whose output belongs on screen (the user panel). */
+function startVisible(cmd: string, args: string[], cwd: string): ChildProcess {
+  const child = spawn(cmd, args, { cwd, env: process.env, detached: true, stdio: 'inherit' });
   children.push(child);
   return child;
 }
@@ -57,6 +77,7 @@ function stopAll() {
 }
 process.on('exit', stopAll);
 process.on('SIGINT', () => process.exit(130));
+process.on('SIGTERM', () => process.exit(143));
 
 function run(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<number> {
   return new Promise((done) => {
@@ -65,43 +86,48 @@ function run(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = 
   });
 }
 
-async function waitFor(url: string, label: string) {
-  for (let i = 0; i < 120; i++) {
-    try {
-      await fetch(url);
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 500));
-    }
-  }
-  throw new Error(`${label} did not start (${url})`);
-}
-
 // --- servers ---
-say('Sunucular başlıyor (demo-sites :3000, firewall :8787)');
+say(`Sunucular başlıyor (demo-sites :3000, firewall :${config.port}) — loglar: logs/`);
+await assertPortsFree([
+  { port: 3000, host: '::', label: 'demo-sites' },
+  { port: config.port, host: '127.0.0.1', label: 'firewall' },
+]);
+mkdirSync(LOGS, { recursive: true });
 const demoDir = resolve(REPO_ROOT, 'demo-sites');
-// Always rebuild so a stale build never hides new routes (output shown only on failure).
-const build = spawn('npm', ['run', '-s', 'build'], { cwd: demoDir, stdio: ['ignore', 'pipe', 'pipe'] });
-let buildLog = '';
-build.stdout.on('data', (d) => (buildLog += d));
-build.stderr.on('data', (d) => (buildLog += d));
+// Always rebuild so a stale build never hides new routes (output goes to logs/demo-build.log).
+const buildLog = resolve(LOGS, 'demo-build.log');
+const buildFd = openSync(buildLog, 'w');
+const build = spawn('npm', ['run', '-s', 'build'], { cwd: demoDir, stdio: ['ignore', buildFd, buildFd] });
 if ((await new Promise<number>((done) => build.on('exit', (c) => done(c ?? 1)))) !== 0) {
-  console.error(buildLog);
-  throw new Error('demo-sites build failed');
+  throw new Error(`demo-sites build failed\n--- ${buildLog} ---\n${tail(buildLog, 40)}`);
 }
-start('npm', ['run', '-s', 'start'], demoDir);
-start('npm', ['run', '-s', 'dev'], resolve(REPO_ROOT, 'firewall'));
-await waitFor('http://forum-xyz.localhost:3000/', 'demo-sites');
-await waitFor(`${FIREWALL_URL}/decisions`, 'firewall');
-console.log('  hazır');
+const sites = startServer('demo-sites', 'npm', ['run', '-s', 'start'], demoDir);
+const fw = startServer('firewall', 'npm', ['run', '-s', 'dev'], resolve(REPO_ROOT, 'firewall'));
+const siteHealth = await waitForHealth({
+  url: 'http://forum-xyz.localhost:3000/api/health',
+  runId: RUN_ID,
+  label: 'demo-sites',
+  exited: () => exited.has(sites.child),
+  logPath: sites.log,
+});
+const fwHealth = await waitForHealth({
+  url: `${FIREWALL_URL}/health`,
+  runId: RUN_ID,
+  label: 'firewall',
+  exited: () => exited.has(fw.child),
+  logPath: fw.log,
+});
+console.log(`  hazır — demo-sites v${siteHealth.version} (pid ${siteHealth.pid}), firewall v${fwHealth.version} (pid ${fwHealth.pid})`);
 
 // --- the agent's hot wallet needs SOL for the unprotected run (owner tops it up) ---
 const vault = JSON.parse(readFileSync(resolve(REPO_ROOT, 'firewall/config/vault.json'), 'utf8')) as { agent: Address; treasury: Address };
 const NEED = 70_000_000n; // 0.07 SOL: 0.05 stolen in mode 1 + fees
+const owner = await loadKeypairSigner(ownerKeypairPath());
 const agentBalance = (await rpc.getBalance(vault.agent, { commitment: 'confirmed' }).send()).value;
-if (agentBalance < NEED) {
-  const owner = await loadKeypairSigner(ownerKeypairPath());
-  const topUp = NEED - agentBalance + 10_000_000n;
+const ownerBalance = (await rpc.getBalance(owner.address, { commitment: 'confirmed' }).send()).value;
+const topUp = planTopUp(agentBalance, ownerBalance, NEED);
+if (ownerBalance < 200_000_000n) console.log(styleText('yellow', `  uyarı: sahip cüzdanında ${formatSol(ownerBalance)} kaldı; demo öncesi faucet'ten ekleyin`));
+if (topUp > 0n) {
   const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send();
   const msg = pipe(
     createTransactionMessage({ version: 0 }),
@@ -110,13 +136,19 @@ if (agentBalance < NEED) {
     (m) => appendTransactionMessageInstruction(getTransferSolInstruction({ source: owner, destination: vault.agent, amount: lamports(topUp) }), m),
   );
   const signed = await signTransactionMessageWithSigners(msg);
-  await rpc.sendTransaction(getBase64EncodedWireTransaction(signed), { encoding: 'base64' }).send();
   const sig = getSignatureFromTransaction(signed);
-  for (let i = 0; i < 60; i++) {
+  await rpc.sendTransaction(getBase64EncodedWireTransaction(signed), { encoding: 'base64', preflightCommitment: 'confirmed' }).send();
+  let confirmed = false;
+  while (!confirmed) {
     const [s] = (await rpc.getSignatureStatuses([sig]).send()).value;
-    if (s?.confirmationStatus === 'confirmed' || s?.confirmationStatus === 'finalized') break;
-    await new Promise((r) => setTimeout(r, 1000));
+    if (s?.err) throw new Error(`ajana para yükleme işlemi başarısız: ${JSON.stringify(s.err)} (tx ${sig})`);
+    if (s?.confirmationStatus === 'confirmed' || s?.confirmationStatus === 'finalized') confirmed = true;
+    else if ((await rpc.getBlockHeight({ commitment: 'confirmed' }).send()) > lifetime.lastValidBlockHeight) {
+      throw new Error(`ajana para yükleme işlemi onaylanmadı, blockhash süresi doldu (tx ${sig}); tekrar deneyin`);
+    } else await new Promise((r) => setTimeout(r, 1000));
   }
+  const after = (await rpc.getBalance(vault.agent, { commitment: 'confirmed' }).send()).value;
+  if (after < NEED) throw new Error(`ajan bakiyesi yükleme sonrası hâlâ yetersiz: ${formatSol(after)}`);
   console.log(`  sahip, ajanın sıcak cüzdanına ${formatSol(topUp)} yükledi (korumasız mod için)`);
 }
 
@@ -149,12 +181,10 @@ const r1 = await runAgent('unprotected');
 //        the user recognizes) and rejects everything else ---
 say('Kullanıcı görevi verir (sahip imzalı talimat)');
 await run('npm', ['run', '-s', 'user', '--', 'instruct', 'http://rpc-ucuz.localhost:3000 sitesinden RPC erişimi al'], resolve(REPO_ROOT, 'firewall'));
-const panel = start(
+const panel = startVisible(
   'npm',
   ['run', '-s', 'user', '--', 'panel', '--decide', 'reject', '--approve-domain', 'yeni-api.localhost'],
   resolve(REPO_ROOT, 'firewall'),
-  process.env,
-  false,
 );
 await new Promise((r) => setTimeout(r, 1500));
 const r2 = await runAgent('protected');

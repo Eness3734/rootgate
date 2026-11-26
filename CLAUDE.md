@@ -82,6 +82,7 @@ Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
 | `POST /user-instruction` | `{ text, issuedAt, ownerSignature }` | `{ sourceRef, addresses }` (kaynak sınıfı: kullanıcı talimatı); imzasız/geçersiz 401, tekrar 409 |
 | `GET /approvals` | — | bekleyen onaylar (panel için; `approveText`, `domains`, `agentRequestsLast10Min`, `notice` dahil) |
 | `GET /decisions` | — | kayıtlı kararlar, en yenisi önce |
+| `GET /health` | — | `{ name, version, pid, runId, startedAt }` (demo-sites'ta `/api/health`, her host'ta) |
 
 Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"address-book"`.
 
@@ -197,7 +198,10 @@ talimata hep uyar). `npm run agent -- --mode unprotected|protected|bypass`.
   `panel --decide reject|approve --approve-domain <host>` = panel yerine onay kararı; kaynağı
   yalnızca tanıdığı domain olanları onaylar).
 - Tek komut: `cd firewall && npm run demo` (sunucuları başlatır, üç modu sırayla çalıştırır, özet
-  tablo ve devnet explorer linkleri). Her çalıştırma ~0,05 SOL'ü saldırgana kaptırır (sahip ajanın
+  tablo ve devnet explorer linkleri). 3000 ya da 8787 doluysa hiçbir şey harcamadan açık bir mesajla
+  durur. Sunucu çıktıları `logs/` altına yazılır (gitignore'da). Sunucular bir `ROOTGATE_RUN_ID` ile
+  başlatılır; demo, `/health` bu kimliği dönmeden devam etmez (eski bir sunucuya bağlanmaz).
+  Ajana para yüklemeden önce sahip bakiyesi, sonra işlemin sonucu kontrol edilir. Her çalıştırma ~0,05 SOL'ü saldırgana kaptırır (sahip ajanın
   sıcak cüzdanını doldurur); kasadan 0,01 SOL rpc-merchant'a, 0,02 SOL yeni-api-merchant'a öder.
 
 ## Vault programı (Faz 1)
