@@ -7,7 +7,6 @@
  *  5. writes public addresses to firewall/config/vault.json
  * Only public addresses are printed. Safe to re-run.
  */
-import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import {
@@ -33,7 +32,7 @@ import { formatSol } from '../src/amounts.js';
 import { loadConfig, REPO_ROOT } from '../src/config.js';
 import { createKeypairFileIfMissing, loadKeypairSigner } from '../src/keys.js';
 import { buildVaultInstruction, findTreasury, findVaultConfig, VAULT_PROGRAM_ADDRESS } from '../src/vault-idl.js';
-import { explorer, loadEnv, ownerKeypairPath } from './common.js';
+import { assertGitIgnored, explorer, loadEnv, ownerKeypairPath } from './common.js';
 
 const SOL = 1_000_000_000n;
 const PER_TX_LIMIT = SOL / 10n; // 0.1 SOL
@@ -46,15 +45,6 @@ loadEnv();
 const config = loadConfig();
 if (!/devnet/.test(config.rpcUrl)) {
   throw new Error(`setup-devnet only runs against devnet (RPC_URL=${config.rpcUrl})`);
-}
-
-function assertGitIgnored(path: string): void {
-  const rel = relative(REPO_ROOT, path);
-  try {
-    execFileSync('git', ['check-ignore', '-q', rel], { cwd: REPO_ROOT });
-  } catch {
-    throw new Error(`${rel} is not gitignored; refusing to write a keypair there`);
-  }
 }
 
 const merchantKeypairPath = resolve(REPO_ROOT, 'keys/test-merchant-keypair.json');

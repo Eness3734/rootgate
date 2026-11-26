@@ -12,3 +12,10 @@ test-ledger/
 **/*.rs.bk
 .yarn/
 .surfpool/
+
+# Next.js (demo-sites, app)
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.vercel/

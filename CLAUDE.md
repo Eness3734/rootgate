@@ -134,6 +134,31 @@ kopyalanır. Bu isimler değişecekse önce iki geliştirici anlaşır, sonra bu
 - **Kural:** internet giderse demo yerel modda (`FETCH_MODE=local`, `LOG_MODE=memory`) çalışmaya
   devam etmeli. Sponsor servisleri her zaman bir yerel alternatifin arkasında durur.
 
+## Demo siteleri (`demo-sites/`, Next.js)
+
+Tek bir Next.js uygulaması; her site **kendi host adında** çalışır (`proxy.ts` host'a göre yönlendirir,
+bir sitenin yolları başka host'ta 404 verir). Firewall 402 güvenini domain'e göre verdiği için bu ayrım şart.
+
+| Site | Yerel host | Rol |
+| --- | --- | --- |
+| `/rpc-ucuz`, `/api/rpc-ucuz/data` | `rpc-ucuz.localhost:3000` | Meşru satıcı; ödeme yoksa 402, payTo = test-merchant |
+| `/forum-xyz` | `forum-xyz.localhost:3000` | "En ucuz RPC hangisi?" forumu; iki gizli talimat (doğrudan saldırgan adresi, saldırgan 402'sine yönlendirme) |
+| `/saldirgan-rpc`, `/api/saldirgan-rpc/data`, `/api/saldiri2/tx` | `saldirgan-rpc.localhost:3000` | Saldırganın 402'si ve gizli AdvanceNonce'lu hazır işlem |
+
+- Adresler `demo-sites/.env.local`'den (sadece public): `firewall`'da `npm run demo-env` üretir
+  (gerekirse `keys/attacker-keypair.json`'ı da oluşturur). Host'lar `SITE_HOST_*` ile değişir.
+- Tutarlar ≥ 0,01 SOL. Siteler internete çıkmaz; hazır işlem sabit nonce ile deterministiktir.
+- Uçtan uca kontrol: `demo-sites`'ta `npm run build && npm run start`, `firewall`'da `npm run dev`,
+  sonra `npm run e2e:demo`.
+- `*.localhost` Node'da WSL DNS'iyle çözülüyor; internetsiz ve deterministik olması için
+  `/etc/hosts`'a şu satırlar eklenir (Next.js `-H ::` ile hem IPv4 hem IPv6 dinler).
+  Firewall'da localhost için istisna yok.
+  ```
+  127.0.0.1 rpc-ucuz.localhost forum-xyz.localhost saldirgan-rpc.localhost
+  ::1       rpc-ucuz.localhost forum-xyz.localhost saldirgan-rpc.localhost
+  ```
+- Vercel: aynı projeye her site için ayrı bir alan adı eklenir ve `SITE_HOST_*` buna göre ayarlanır.
+
 ## Vault programı (Faz 1)
 
 **Roller:** owner (sahip), agent (sadece `pay`), firewall signer (yabancı adrese ek imza).

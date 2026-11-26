@@ -1,6 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { REPO_ROOT } from '../src/config.js';
 
 export function loadEnv(): void {
@@ -15,3 +16,13 @@ export function ownerKeypairPath(): string {
 
 export const explorer = (kind: 'address' | 'tx', id: string) =>
   `https://explorer.solana.com/${kind}/${id}?cluster=devnet`;
+
+/** Refuses to continue unless `path` is gitignored (used before writing key files). */
+export function assertGitIgnored(path: string): void {
+  const rel = relative(REPO_ROOT, path);
+  try {
+    execFileSync('git', ['check-ignore', '-q', rel], { cwd: REPO_ROOT });
+  } catch {
+    throw new Error(`${rel} is not gitignored; refusing to write a keypair there`);
+  }
+}
