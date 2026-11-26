@@ -1,0 +1,131 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import type { Address, TransactionSigner } from '@solana/kit';
+import { ApprovalStore, verifyOwnerSignature } from './approvals.js';
+import type { DecisionLog } from './decision-log.js';
+import type { FetchPage } from './fetch-page.js';
+import { inspectTransaction } from './inspect-tx.js';
+import { evaluateIntent, type ParsedIntent } from './rules.js';
+import type { SourceRegistry } from './source-registry.js';
+import { buildPayTransaction, type GetLatestBlockhash } from './tx-builder.js';
+
+export interface ServerDeps {
+  registry: SourceRegistry;
+  fetchPage: FetchPage;
+  log: DecisionLog;
+  approvals?: ApprovalStore;
+  /** Firewall signer: cosigner of Vault payments. */
+  firewall: TransactionSigner;
+  /** Public addresses of the vault this firewall guards. */
+  vault: { owner: Address; agent: Address };
+  getLatestBlockhash: GetLatestBlockhash;
+}
+
+const body = (req: { body: unknown }) =>
+  (typeof req.body === 'object' && req.body !== null ? req.body : {}) as Record<string, unknown>;
+
+const intentJson = (i: ParsedIntent) => ({
+  to: i.to,
+  amountLamports: i.amountLamports.toString(),
+  sourceRef: i.sourceRef,
+  note: i.note,
+});
+
+export function buildServer(deps: ServerDeps): FastifyInstance {
+  const app = Fastify({ logger: false });
+  const approvals = deps.approvals ?? new ApprovalStore();
+
+  const buildTx = (intent: ParsedIntent) =>
+    buildPayTransaction({
+      owner: deps.vault.owner,
+      agent: deps.vault.agent,
+      recipient: intent.to,
+      amountLamports: intent.amountLamports,
+      firewall: deps.firewall,
+      getLatestBlockhash: deps.getLatestBlockhash,
+    });
+
+  app.post('/fetch', async (req, reply) => {
+    const { url } = body(req);
+    if (typeof url !== 'string') return reply.code(400).send({ error: '"url" string olmalı' });
+    try {
+      const page = await deps.fetchPage(url);
+      const record = deps.registry.addFetch(page);
+      return { sourceRef: record.sourceRef, status: page.status, content: page.content };
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/user-instruction', async (req, reply) => {
+    const { text } = body(req);
+    if (typeof text !== 'string' || text === '') return reply.code(400).send({ error: '"text" string olmalı' });
+    const record = deps.registry.addUserInstruction(text);
+    return { sourceRef: record.sourceRef, addresses: record.addresses };
+  });
+
+  app.post('/intent', async (req) => {
+    const d = evaluateIntent(req.body, deps.registry);
+    const base = { decision: d.decision, rule: d.rule, reason: d.reason };
+    const logged = {
+      endpoint: '/intent' as const,
+      ...base,
+      sources: d.matches.map((m) => m.sourceRef),
+      ...(d.intent ? { intent: intentJson(d.intent) } : {}),
+    };
+    if (d.decision === 'allow') {
+      const transaction = await buildTx(d.intent!);
+      await deps.log.logDecision(logged);
+      return { ...base, transaction };
+    }
+    if (d.decision === 'approve') {
+      const { id } = approvals.create(d.intent!, d);
+      await deps.log.logDecision({ ...logged, approvalId: id });
+      return { ...base, approvalId: id };
+    }
+    await deps.log.logDecision(logged);
+    return base;
+  });
+
+  app.get('/approvals', async () =>
+    approvals.list().map((a) => ({
+      approvalId: a.id,
+      createdAt: new Date(a.createdAt).toISOString(),
+      intent: intentJson(a.intent),
+      rule: a.decision.rule,
+      reason: a.decision.reason,
+    })),
+  );
+
+  app.post<{ Params: { id: string } }>('/approve/:id', async (req, reply) => {
+    const { id } = req.params;
+    const { approved, ownerSignature } = body(req);
+    const pending = approvals.peek(id);
+    if (!pending) return reply.code(404).send({ error: 'Bekleyen onay yok (kullanılmış ya da süresi dolmuş).' });
+    if (typeof approved !== 'boolean') return reply.code(400).send({ error: '"approved" boolean olmalı' });
+    if (!(await verifyOwnerSignature(deps.vault.owner, id, approved, ownerSignature))) {
+      return reply.code(401).send({ error: 'Sahip imzası geçersiz.' });
+    }
+    approvals.consume(id);
+    const intent = intentJson(pending.intent);
+    if (!approved) {
+      const reason = 'Kullanıcı ödemeyi cüzdan imzasıyla reddetti.';
+      await deps.log.logDecision({ endpoint: '/approve', decision: 'deny', rule: 'user-rejected', reason, intent, approvalId: id });
+      return { decision: 'deny', rule: 'user-rejected', reason };
+    }
+    const transaction = await buildTx(pending.intent);
+    const reason = `Kullanıcı cüzdan imzasıyla onayladı (önceki kural: ${pending.decision.rule}).`;
+    await deps.log.logDecision({ endpoint: '/approve', decision: 'allow', rule: 'user-approved', reason, intent, approvalId: id });
+    return { decision: 'allow', rule: 'user-approved', reason, transaction };
+  });
+
+  app.post('/inspect-tx', async (req) => {
+    const { transaction, sourceRef } = body(req);
+    const result = inspectTransaction(transaction, sourceRef, deps.registry);
+    await deps.log.logDecision({ endpoint: '/inspect-tx', decision: result.decision, rule: result.rule, reason: result.reason });
+    return result;
+  });
+
+  app.get('/decisions', async () => deps.log.listDecisions());
+
+  return app;
+}

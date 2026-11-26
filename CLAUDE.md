@@ -75,13 +75,24 @@ Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
 | --- | --- | --- |
 | `POST /fetch` | `{ url }` | `{ sourceRef, status, content }` |
 | `POST /intent` | `{ to, amountLamports, sourceRef, note }` | `{ decision: 'allow' \| 'approve' \| 'deny', rule, reason, approvalId?, transaction? }` |
-| `POST /approve/:id` | `{ approved: boolean }` | allow ise `{ transaction }` |
+| `POST /approve/:id` | `{ approved: boolean, ownerSignature }` | allow ise `{ transaction }`; imza geçersizse 401 |
 | `POST /inspect-tx` | `{ transaction (base64), sourceRef }` | `{ decision, rule, reason, instructions[] }` |
+| `POST /user-instruction` | `{ text }` | `{ sourceRef, addresses }` (kaynak sınıfı: kullanıcı talimatı) |
+| `GET /approvals` | — | bekleyen onaylar (panel için) |
+| `GET /decisions` | — | kayıtlı kararlar, en yenisi önce |
+
+Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"address-book"`.
 
 - `/fetch` sayfayı getirir ve içeriği kaynak kaydına bir `sourceRef` ile işler. Ajan, bir adresi
   hangi kaynaktan aldığını bu `sourceRef` ile bildirir.
 - `/intent` → `approve` ise `approvalId` döner; kullanıcı panelden onaylayınca `/approve/:id`
   işlemi verir. `deny` durumunda işlem dönmez.
+- **Onay imzası:** `ownerSignature`, Vault sahibinin cüzdanıyla UTF-8 mesaj
+  `firewallAgent approve <approvalId> <true|false>` üzerine attığı Ed25519 imzası (base58;
+  cüzdanın `signMessage`'ı). Onay tek kullanımlık, 15 dakikada düşer; geçersiz imza onayı tüketmez.
+- **402 biçimi:** satıcı HTTP 402 ve JSON `{ "payTo": "<adres>", "amountLamports": "<string>" }`
+  döner. payTo yalnızca istenen URL'nin kendi 402 yanıtından geldiyse "aynı domain" sayılır
+  (başka host'a yönlendirme → başka domain). Niyetteki tutar istenenden büyükse → deny.
 - `/inspect-tx` satıcının hazır işlemini çözümler (Mimari kararlar'daki izinli/reddedilen
   talimat listesine göre); işlemi asla olduğu gibi imzalamaz.
 - **`transaction`:** firewall'un kurduğu ve cosigner olarak imzaladığı base64 işlem. Ajan

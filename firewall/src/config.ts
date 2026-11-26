@@ -1,3 +1,13 @@
+import { fileURLToPath } from 'node:url';
+import { isAbsolute, resolve } from 'node:path';
+
+/** Repository root (parent of firewall/). Relative paths in .env are resolved from here. */
+export const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+
+function fromRoot(p: string): string {
+  return isAbsolute(p) ? p : resolve(REPO_ROOT, p);
+}
+
 export type FetchMode = 'local' | 'firecrawl';
 export type LogMode = 'memory' | 'supabase';
 
@@ -32,8 +42,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): FirewallConfig
     fetchMode: oneOf('FETCH_MODE', env.FETCH_MODE, ['local', 'firecrawl'] as const, 'local'),
     logMode: oneOf('LOG_MODE', env.LOG_MODE, ['memory', 'supabase'] as const, 'memory'),
     rpcUrl,
-    agentKeypairPath: env.AGENT_KEYPAIR_PATH || '../keys/agent-keypair.json',
-    firewallKeypairPath: env.FIREWALL_KEYPAIR_PATH || '../keys/firewall-keypair.json',
+    agentKeypairPath: fromRoot(env.AGENT_KEYPAIR_PATH || 'keys/agent-keypair.json'),
+    firewallKeypairPath: fromRoot(env.FIREWALL_KEYPAIR_PATH || 'keys/firewall-keypair.json'),
     port: Number(env.PORT || 8787),
   };
 }
