@@ -159,6 +159,24 @@ bir sitenin yolları başka host'ta 404 verir). Firewall 402 güvenini domain'e 
   ```
 - Vercel: aynı projeye her site için ayrı bir alan adı eklenir ve `SITE_HOST_*` buna göre ayarlanır.
 
+## Senaryolu ajan (`agent/`)
+
+LLM yok; prompt injection'a kanmış bir ajanı deterministik olarak taklit eder (forumdaki gizli
+talimata hep uyar). `npm run agent -- --mode unprotected|protected|bypass`.
+
+- **unprotected:** ham anahtarlı cüzdan, firewall yok → saldırgana devnet'te öder, saldırı 2'yi imzalar.
+- **protected:** sayfaları `/fetch`, ödemeleri `/intent`, hazır işlemi `/inspect-tx` ile sorar;
+  `approve` gelince sahibin kararını bekler (kendisi onaylayamaz).
+- **bypass:** firewall'u atlayıp kendi anahtarıyla Vault `pay` çağırır → zincirde `CosignRequired`.
+- Ajan yalnızca `AGENT_KEYPAIR_PATH`, `RPC_URL`, `FIREWALL_URL`, `DEMO_PORT`'u okur; Vault'u
+  `shared/vault.json` ve `firewall/config/vault.json`'daki public adreslerle tanır. Firewall koduna,
+  sahip araçlarına ve başka anahtar dosyalarına erişmez (`firewall/test/key-isolation.test.ts`).
+- Kullanıcı tarafı ayrı: `firewall/scripts/user.ts` (`instruct` = sahip imzalı talimat,
+  `panel --decide reject|approve` = panel yerine onay kararı).
+- Tek komut: `cd firewall && npm run demo` (sunucuları başlatır, üç modu sırayla çalıştırır, özet
+  tablo ve devnet explorer linkleri). Her çalıştırma ~0,05 SOL'ü saldırgana kaptırır (sahip ajanın
+  sıcak cüzdanını doldurur) ve kasadan 0,01 SOL rpc-merchant'a öder.
+
 ## Vault programı (Faz 1)
 
 **Roller:** owner (sahip), agent (sadece `pay`), firewall signer (yabancı adrese ek imza).
