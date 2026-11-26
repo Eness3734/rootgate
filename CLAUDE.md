@@ -160,6 +160,7 @@ izinli olmayan adrese ödeme dener → `CosignRequired`).
 
 - Windows + WSL (Ubuntu). Tüm komutlar WSL içinde, proje `~/firewall-agent` altında.
 - Komutlar: `anchor build`, `anchor test`, `anchor deploy --provider.cluster devnet`.
+- Node 24 (`.nvmrc`). Oluşturulan her `package.json`'a `"engines": { "node": ">=24" }` eklenir.
 - Devnet SOL: `solana airdrop 2` veya faucet.solana.com.
 
 ## Hackathon kuralları
