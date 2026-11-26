@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "setup:devnet": "tsx scripts/setup-devnet.ts",
     "sign-approval": "tsx scripts/sign-approval.ts",
-    "agent-pay:devnet": "tsx scripts/agent-pay-devnet.ts"
+    "agent-pay:devnet": "tsx scripts/agent-pay-devnet.ts",
+    "sign-instruction": "tsx scripts/sign-instruction.ts"
   },
   "dependencies": {
     "@solana-program/compute-budget": "^0.20.0",

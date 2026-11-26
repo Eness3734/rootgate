@@ -7,6 +7,7 @@ import { inspectTransaction } from './inspect-tx.js';
 import { evaluateIntent, type ParsedIntent } from './rules.js';
 import type { SourceRegistry } from './source-registry.js';
 import { buildPayTransaction, type GetLatestBlockhash } from './tx-builder.js';
+import { InstructionVerifier } from './user-instruction-auth.js';
 
 export interface ServerDeps {
   registry: SourceRegistry;
@@ -18,6 +19,8 @@ export interface ServerDeps {
   /** Public addresses of the vault this firewall guards. */
   vault: { owner: Address; agent: Address };
   getLatestBlockhash: GetLatestBlockhash;
+  /** Clock for signed-instruction freshness (tests inject a fake one). */
+  now?: () => number;
 }
 
 const body = (req: { body: unknown }) =>
@@ -33,6 +36,7 @@ const intentJson = (i: ParsedIntent) => ({
 export function buildServer(deps: ServerDeps): FastifyInstance {
   const app = Fastify({ logger: false });
   const approvals = deps.approvals ?? new ApprovalStore();
+  const instructions = new InstructionVerifier(deps.vault.owner, deps.now);
 
   const buildTx = (intent: ParsedIntent) =>
     buildPayTransaction({
@@ -57,9 +61,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   });
 
   app.post('/user-instruction', async (req, reply) => {
-    const { text } = body(req);
-    if (typeof text !== 'string' || text === '') return reply.code(400).send({ error: '"text" string olmalı' });
-    const record = deps.registry.addUserInstruction(text);
+    // Only the vault owner can add a trusted instruction; otherwise the agent (or a
+    // prompt injection) could whitelist an address or a 402 domain for itself.
+    const { text, issuedAt, ownerSignature } = body(req);
+    const check = await instructions.check(text, issuedAt, ownerSignature);
+    if (!check.ok) return reply.code(check.status).send({ error: check.error });
+    const record = deps.registry.addUserInstruction(text as string);
     return { sourceRef: record.sourceRef, addresses: record.addresses };
   });
 

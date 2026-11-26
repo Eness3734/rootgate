@@ -1,11 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import {
-  getBase58Encoder,
-  getPublicKeyFromAddress,
-  verifySignature,
-  type Address,
-  type SignatureBytes,
-} from '@solana/kit';
+import type { Address } from '@solana/kit';
+import { verifyOwnerMessage } from './owner-signature.js';
 import type { Decision, ParsedIntent } from './rules.js';
 
 /** Approvals expire 10 minutes after they are created. */
@@ -38,17 +33,8 @@ export async function verifyOwnerSignature(
   approved: boolean,
   signatureBase58: unknown,
 ): Promise<boolean> {
-  if (typeof signatureBase58 !== 'string') return false;
-  let bytes: Uint8Array;
-  try {
-    bytes = new Uint8Array(getBase58Encoder().encode(signatureBase58));
-  } catch {
-    return false;
-  }
-  if (bytes.length !== 64) return false;
-  const key = await getPublicKeyFromAddress(owner);
   const message = approvalMessage(pending.id, pending.intent.to, pending.intent.amountLamports, approved);
-  return verifySignature(key, bytes as SignatureBytes, message);
+  return verifyOwnerMessage(owner, message, signatureBase58);
 }
 
 /** Pending approvals. Each id can be used once and expires after 10 minutes. */

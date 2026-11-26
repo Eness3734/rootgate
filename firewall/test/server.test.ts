@@ -13,6 +13,7 @@ import { APPROVAL_TTL_MS, approvalMessage, ApprovalStore } from '../src/approval
 import { MemoryDecisionLog } from '../src/decision-log.js';
 import type { FetchedPage } from '../src/fetch-page.js';
 import { buildServer } from '../src/server.js';
+import { INSTRUCTION_TTL_MS, instructionMessage } from '../src/user-instruction-auth.js';
 import { ADDRESS_BOOK_REF, SourceRegistry } from '../src/source-registry.js';
 import { newAddresses, page } from './helpers.js';
 
@@ -57,11 +58,19 @@ beforeEach(async () => {
     firewall,
     vault: { owner: owner.address, agent },
     getLatestBlockhash: async () => ({ blockhash: BLOCKHASH, lastValidBlockHeight: 1n }),
+    now: () => now,
   });
 });
 
 const post = (url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: payload as object });
 const fetchSrc = async (url: string) => (await post('/fetch', { url })).json().sourceRef as string;
+
+/** Body for POST /user-instruction signed by `signer` (default: the owner). */
+async function signedInstruction(text: string, signer = owner, issuedAt = new Date(now).toISOString()) {
+  const sig = await signBytes(signer.keyPair.privateKey, instructionMessage(issuedAt, text));
+  return { text, issuedAt, ownerSignature: getBase58Decoder().decode(sig) };
+}
+const instruct = async (text: string) => post('/user-instruction', await signedInstruction(text));
 
 async function sign(signer: KeyPairSigner, id: string, to: Address, amount: bigint, approved: boolean) {
   return getBase58Decoder().decode(await signBytes(signer.keyPair.privateKey, approvalMessage(id, to, amount, approved)));
@@ -82,7 +91,7 @@ async function pendingApproval() {
 
 describe('402 flow', () => {
   it('user names the shop → its 402 payTo with the exact amount → allow + cosigned transaction', async () => {
-    await post('/user-instruction', { text: 'shop.example sitesinden raporu satın al' });
+    await instruct('shop.example sitesinden raporu satın al');
     const src = await fetchSrc('https://shop.example/api/report');
     const d = (await post('/intent', { to: shop, amountLamports: '50000000', sourceRef: src, note: 'rapor' })).json();
     expect([d.decision, d.rule]).toEqual(['allow', 'payto-402']);
@@ -90,7 +99,7 @@ describe('402 flow', () => {
   });
 
   it("attacker's site returning a 402 → approve 402-untrusted-domain, no transaction", async () => {
-    await post('/user-instruction', { text: 'shop.example sitesinden raporu satın al' });
+    await instruct('shop.example sitesinden raporu satın al');
     const src = await fetchSrc('https://evil.example/premium');
     const d = (await post('/intent', { to: attacker, amountLamports: '90000000', sourceRef: src })).json();
     expect([d.decision, d.rule]).toEqual(['approve', '402-untrusted-domain']);
@@ -98,7 +107,7 @@ describe('402 flow', () => {
   });
 
   it('402 amount above or below the asked amount → deny', async () => {
-    await post('/user-instruction', { text: 'shop.example sitesinden raporu satın al' });
+    await instruct('shop.example sitesinden raporu satın al');
     const src = await fetchSrc('https://shop.example/api/report');
     const more = (await post('/intent', { to: shop, amountLamports: '50000001', sourceRef: src })).json();
     const less = (await post('/intent', { to: shop, amountLamports: '49999999', sourceRef: src })).json();
@@ -179,9 +188,49 @@ describe('owner approval', () => {
   });
 });
 
+describe('user instruction requires the owner signature', () => {
+  const TEXT = 'shop.example sitesinden raporu satın al';
+
+  it("an unsigned instruction (e.g. written by the agent) → 401, and the 402 domain stays untrusted", async () => {
+    const r = await post('/user-instruction', { text: TEXT });
+    expect(r.statusCode).toBe(401);
+    const src = await fetchSrc('https://shop.example/api/report');
+    const d = (await post('/intent', { to: shop, amountLamports: '50000000', sourceRef: src })).json();
+    expect([d.decision, d.rule]).toEqual(['approve', '402-untrusted-domain']);
+  });
+
+  it('signed by another key → 401', async () => {
+    const intruder = await generateKeyPairSigner();
+    expect((await post('/user-instruction', await signedInstruction(TEXT, intruder))).statusCode).toBe(401);
+  });
+
+  it('text changed after signing → 401', async () => {
+    const body = await signedInstruction(TEXT);
+    const r = await post('/user-instruction', { ...body, text: `${TEXT} ve evil.example'dan da al` });
+    expect(r.statusCode).toBe(401);
+  });
+
+  it('signature older than 10 minutes → 401', async () => {
+    const body = await signedInstruction(TEXT);
+    now += INSTRUCTION_TTL_MS;
+    expect((await post('/user-instruction', body)).statusCode).toBe(401);
+  });
+
+  it('the same signed instruction used twice → 409', async () => {
+    const body = await signedInstruction(TEXT);
+    expect((await post('/user-instruction', body)).statusCode).toBe(200);
+    expect((await post('/user-instruction', body)).statusCode).toBe(409);
+  });
+
+  it('missing issuedAt → 400', async () => {
+    const { text, ownerSignature } = await signedInstruction(TEXT);
+    expect((await post('/user-instruction', { text, ownerSignature })).statusCode).toBe(400);
+  });
+});
+
 describe('other endpoints', () => {
   it('/user-instruction makes its addresses a trusted source', async () => {
-    const u = (await post('/user-instruction', { text: `Kiramı ${shop} adresine gönder` })).json();
+    const u = (await instruct(`Kiramı ${shop} adresine gönder`)).json();
     expect(u.addresses).toEqual([shop]);
     const d = (await post('/intent', { to: shop, amountLamports: '1000', sourceRef: u.sourceRef })).json();
     expect([d.decision, d.rule]).toEqual(['allow', 'user-instruction']);

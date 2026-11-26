@@ -78,7 +78,7 @@ Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
 | `POST /intent` | `{ to, amountLamports, sourceRef, note }` | `{ decision: 'allow' \| 'approve' \| 'deny', rule, reason, approvalId?, transaction? }` |
 | `POST /approve/:id` | `{ approved: boolean, ownerSignature }` | allow ise `{ transaction }`; imza geçersizse 401 |
 | `POST /inspect-tx` | `{ transaction (base64), sourceRef }` | `{ decision, rule, reason, instructions[] }` |
-| `POST /user-instruction` | `{ text }` | `{ sourceRef, addresses }` (kaynak sınıfı: kullanıcı talimatı) |
+| `POST /user-instruction` | `{ text, issuedAt, ownerSignature }` | `{ sourceRef, addresses }` (kaynak sınıfı: kullanıcı talimatı); imzasız/geçersiz 401, tekrar 409 |
 | `GET /approvals` | — | bekleyen onaylar (panel için) |
 | `GET /decisions` | — | kayıtlı kararlar, en yenisi önce |
 
@@ -94,6 +94,10 @@ Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"addr
   onayladığını görerek imzalar ve bir ödemenin imzası başka bir ödeme için kullanılamaz.
   `GET /approvals` her onay için imzalanacak metni (`approveText`) verir. Onay tek kullanımlık,
   **10 dakikada** düşer; geçersiz imza bekleyen onayı tüketmez.
+- **Talimat imzası:** `/user-instruction` yalnızca Vault sahibinin imzasıyla kabul edilir; yoksa
+  ajan (ya da prompt injection) kendine bir adresi veya 402 domain'ini güvenilir yapabilirdi.
+  İmzalanan UTF-8 mesaj `RootGate instruction <issuedAt>\n<text>`: sahip talimatın kendisini okuyarak
+  imzalar. `issuedAt` ISO zaman; imza 10 dakika geçerli, her imza bir kez kullanılır.
 - **402 biçimi:** satıcı HTTP 402 ve JSON `{ "payTo": "<adres>", "amountLamports": "<string>" }`
   döner. payTo yalnızca istenen URL'nin kendi 402 yanıtından geldiyse "aynı domain" sayılır
   (başka host'a yönlendirme → başka domain → onay).
@@ -174,7 +178,7 @@ izinli olmayan adrese ödeme dener → `CosignRequired`).
 - Test keypair'leri `keys/` klasöründe (gitignore'da): `agent`, `firewall`, `test-merchant`
   (`firewall/scripts/setup-devnet.ts` üretir).
 - **Anahtar ayrımı:** sahibin cüzdanı (`~/.config/solana/id.json`, `OWNER_KEYPAIR_PATH`) sadece
-  sahip araçlarında (`firewall/scripts/setup-devnet.ts`, `sign-approval.ts`) kullanılır. Ajan
+  sahip araçlarında (`firewall/scripts/setup-devnet.ts`, `sign-approval.ts`, `sign-instruction.ts`) kullanılır. Ajan
   kodu bu dosyaya hiçbir şekilde erişmez; ajan yalnızca `AGENT_KEYPAIR_PATH`'i bilir. Firewall
   sunucusu yalnızca `FIREWALL_KEYPAIR_PATH`'i kullanır. `firewall/test/key-isolation.test.ts`
   `firewall/src` ve `agent/` için bunu denetler.
