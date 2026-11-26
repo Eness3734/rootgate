@@ -1,10 +1,6 @@
 [
   {
-    "label": "Örnek: Ev sahibi (kira)",
-    "address": "5z5HC5HDdf8a6tnspZzvbAEXmTrPiD7UiZJ3tVoVxcBt"
-  },
-  {
-    "label": "Örnek: Kardeşim",
-    "address": "D4TaQLFtS4E7nskbCpvFDQaGTDmWQuFb5bWBHCUTNgzT"
+    "label": "Test satıcı (test-merchant)",
+    "address": "tMkA14kU45r1tWKSELussbiUXwB5RPSJJs11wvcjUH7"
   }
 ]

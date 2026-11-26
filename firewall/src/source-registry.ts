@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Address } from '@solana/kit';
 import { extractAddresses, isExactAddress } from './addresses.js';
+import { extractDomains, hostMatches } from './domains.js';
 import type { FetchedPage, PaymentRequest } from './fetch-page.js';
 
 /** Where an address came from, most trusted first. Mirrors CLAUDE.md "Kaynak sınıfları". */
@@ -57,6 +58,8 @@ export interface InstructionRecord {
   sourceRef: string;
   text: string;
   addresses: Address[];
+  /** Hostnames the user mentioned; 402 payTo from these domains is trusted. */
+  domains: string[];
 }
 
 export interface AddressBookRecord {
@@ -72,6 +75,8 @@ export interface SourceMatch {
   sourceRef: string;
   class: SourceClass;
   detail: string;
+  /** Hostname of the fetched page (fetch matches only). */
+  domain?: string;
   payment?: PaymentRequest & { sameDomain: boolean };
 }
 
@@ -88,7 +93,7 @@ export function loadAddressBook(path: string): AddressBookEntry[] {
 }
 
 function hostOf(url: string): string {
-  return new URL(url).host.toLowerCase();
+  return new URL(url).hostname.toLowerCase();
 }
 
 export class SourceRegistry {
@@ -136,6 +141,7 @@ export class SourceRegistry {
       sourceRef: this.nextRef(),
       text,
       addresses: extractAddresses(text),
+      domains: extractDomains(text),
     };
     this.records.set(record.sourceRef, record);
     return record;
@@ -165,11 +171,12 @@ export class SourceRegistry {
             detail: record.payment.sameDomain
               ? `${record.domain} 402 yanıtı`
               : `${record.domain} → ${record.finalDomain} yönlendirmesi sonrası 402 yanıtı`,
+            domain: record.domain,
             payment: record.payment,
           });
         }
         if (record.contentAddresses.includes(address as Address)) {
-          out.push({ sourceRef: record.sourceRef, class: record.contentClass, detail: record.finalDomain });
+          out.push({ sourceRef: record.sourceRef, class: record.contentClass, detail: record.finalDomain, domain: record.finalDomain });
         }
         return out;
       }
@@ -186,6 +193,14 @@ export class SourceRegistry {
       case 'fetch':
         return record.payment ? [record.payment.payTo, ...record.contentAddresses] : record.contentAddresses;
     }
+  }
+
+  /** The user instruction that mentions `host` (or a parent domain of it), if any. */
+  trustingInstruction(host: string): InstructionRecord | undefined {
+    for (const r of this.records.values()) {
+      if (r.kind === 'user-instruction' && r.domains.some((d) => hostMatches(host, d))) return r;
+    }
+    return undefined;
   }
 
   /** Every place `address` appears across all records. */

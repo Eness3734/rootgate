@@ -8,7 +8,8 @@ import {
 } from '@solana/kit';
 import type { Decision, ParsedIntent } from './rules.js';
 
-const TTL_MS = 15 * 60 * 1000;
+/** Approvals expire 10 minutes after they are created. */
+export const APPROVAL_TTL_MS = 10 * 60 * 1000;
 
 export interface PendingApproval {
   id: string;
@@ -17,14 +18,23 @@ export interface PendingApproval {
   createdAt: number;
 }
 
-/** The exact bytes the owner's wallet signs to approve or reject a pending payment. */
-export function approvalMessage(id: string, approved: boolean): Uint8Array {
-  return new TextEncoder().encode(`firewallAgent approve ${id} ${approved}`);
+/**
+ * The exact text the owner's wallet signs. It names the recipient and amount, so
+ * the owner sees what they approve, and a signature for one payment cannot be
+ * reused for another.
+ */
+export function approvalText(id: string, to: string, amountLamports: bigint, approved: boolean): string {
+  return `RootGate approve ${id} ${to} ${amountLamports} ${approved}`;
 }
 
+export function approvalMessage(id: string, to: string, amountLamports: bigint, approved: boolean): Uint8Array {
+  return new TextEncoder().encode(approvalText(id, to, amountLamports, approved));
+}
+
+/** Verifies the owner's signature for exactly this pending approval and answer. */
 export async function verifyOwnerSignature(
   owner: Address,
-  id: string,
+  pending: Pick<PendingApproval, 'id' | 'intent'>,
   approved: boolean,
   signatureBase58: unknown,
 ): Promise<boolean> {
@@ -37,10 +47,11 @@ export async function verifyOwnerSignature(
   }
   if (bytes.length !== 64) return false;
   const key = await getPublicKeyFromAddress(owner);
-  return verifySignature(key, bytes as SignatureBytes, approvalMessage(id, approved));
+  const message = approvalMessage(pending.id, pending.intent.to, pending.intent.amountLamports, approved);
+  return verifySignature(key, bytes as SignatureBytes, message);
 }
 
-/** Pending approvals. Each id can be used once; entries expire after 15 minutes. */
+/** Pending approvals. Each id can be used once and expires after 10 minutes. */
 export class ApprovalStore {
   private readonly pending = new Map<string, PendingApproval>();
   constructor(private readonly now: () => number = Date.now) {}
@@ -54,7 +65,7 @@ export class ApprovalStore {
   /** Looks up without consuming, so a bad signature cannot burn a real approval. */
   peek(id: string): PendingApproval | undefined {
     const entry = this.pending.get(id);
-    if (entry && this.now() - entry.createdAt > TTL_MS) {
+    if (entry && this.now() - entry.createdAt >= APPROVAL_TTL_MS) {
       this.pending.delete(id);
       return undefined;
     }

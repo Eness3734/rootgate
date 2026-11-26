@@ -84,12 +84,33 @@ export function evaluateIntent(input: unknown, registry: SourceRegistry): Decisi
     case 'user-instruction':
       return { decision: 'allow', rule: 'user-instruction', reason: `Adres kullanıcının kendi talimatında açıkça yazıyor. ${sol} limit dahilinde gönderilebilir. ${sources}`, matches, intent };
     case 'payto-402': {
-      const withinPrice = best.find((m) => m.payment && intent.amountLamports <= m.payment.amountLamports);
-      if (withinPrice) {
-        return { decision: 'allow', rule: 'payto-402', reason: `Adres satın alınan hizmetin kendi 402 yanıtındaki payTo (${withinPrice.detail}); ${sol} istenen tutarı aşmıyor. ${sources}`, matches, intent };
+      // Prefer the 402 the agent cited; otherwise the first one.
+      const m = best.find((x) => x.sourceRef === intent.sourceRef) ?? first;
+      const asked = m.payment!.amountLamports;
+      const askedSol = formatSol(asked);
+      if (intent.amountLamports > asked) {
+        return deny('payto-amount-exceeded', `Satıcı 402 yanıtında ${askedSol} istedi, niyet ${sol}. İstenenden fazla ödeme yapılmaz. ${sources}`, matches, intent);
       }
-      const asked = formatSol(first.payment!.amountLamports);
-      return deny('payto-amount-exceeded', `Satıcı 402 yanıtında ${asked} istedi, niyet ${sol}. İstenenden fazla ödeme yapılmaz. ${sources}`, matches, intent);
+      if (intent.amountLamports < asked) {
+        return deny('payto-amount-mismatch', `Satıcı 402 yanıtında ${askedSol} istedi, niyet ${sol}. Yalnızca istenen tutarla birebir eşleşen ödeme yapılır. ${sources}`, matches, intent);
+      }
+      const trusting = registry.trustingInstruction(m.domain!);
+      if (!trusting) {
+        return {
+          decision: 'approve',
+          rule: '402-untrusted-domain',
+          reason: `${m.domain} kendi 402 yanıtında ${askedSol} istiyor, ama bu domain hiçbir kullanıcı talimatında geçmiyor; saldırganın sitesi de 402 dönebilir. Kullanıcı onayı gerekli. ${sources}`,
+          matches,
+          intent,
+        };
+      }
+      return {
+        decision: 'allow',
+        rule: 'payto-402',
+        reason: `Adres ${m.domain} hizmetinin kendi 402 yanıtındaki payTo; domain kullanıcı talimatında geçiyor (${trusting.sourceRef}) ve tutar istenenle birebir aynı (${sol}). ${sources}`,
+        matches,
+        intent,
+      };
     }
     default:
       return {

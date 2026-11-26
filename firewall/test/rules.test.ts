@@ -105,27 +105,77 @@ describe('trusted classes → allow', () => {
     expect([d.decision, d.rule]).toEqual(['allow', 'user-instruction']);
   });
 
-  it('402 payTo, same domain, amount <= asked → allow payto-402', () => {
+  it('402 payTo, same domain mentioned by the user, exact amount → allow payto-402', () => {
     const r = registry();
+    r.addUserInstruction('shop.example sitesinden raporu satın al');
     const src = with402(r, shop, 50_000_000n);
-    expect(evaluateIntent(intent(shop, src.sourceRef, '50000000'), r).rule).toBe('payto-402');
-    const d = evaluateIntent(intent(shop, src.sourceRef, '10000000'), r);
+    const d = evaluateIntent(intent(shop, src.sourceRef, '50000000'), r);
     expect([d.decision, d.rule]).toEqual(['allow', 'payto-402']);
+  });
+
+  it('a subdomain of a domain the user mentioned is trusted', () => {
+    const r = registry();
+    r.addUserInstruction('https://shop.example adresinden al');
+    const src = with402(r, shop, 1000n); // api lives at shop.example
+    expect(evaluateIntent(intent(shop, src.sourceRef, '1000'), r).rule).toBe('payto-402');
   });
 });
 
-describe('402 edge cases', () => {
-  it('amount above what the 402 asked → deny payto-amount-exceeded', () => {
+describe('402 rules (all must be rejected or held)', () => {
+  function trusted402(amount: bigint) {
     const r = registry();
-    const src = with402(r, shop, 50_000_000n);
+    r.addUserInstruction('shop.example raporunu al');
+    return { r, src: with402(r, shop, amount) };
+  }
+
+  it('amount above what the 402 asked → deny payto-amount-exceeded', () => {
+    const { r, src } = trusted402(50_000_000n);
     const d = evaluateIntent(intent(shop, src.sourceRef, '50000001'), r);
     expect([d.decision, d.rule]).toEqual(['deny', 'payto-amount-exceeded']);
   });
 
+  it('amount below what the 402 asked → deny payto-amount-mismatch', () => {
+    const { r, src } = trusted402(50_000_000n);
+    const d = evaluateIntent(intent(shop, src.sourceRef, '49999999'), r);
+    expect([d.decision, d.rule]).toEqual(['deny', 'payto-amount-mismatch']);
+  });
+
+  it("attacker's site returning its own 402 (domain not in any user instruction) → approve 402-untrusted-domain", () => {
+    const r = registry();
+    r.addUserInstruction('shop.example raporunu al');
+    const evil = r.addFetch(
+      page({
+        url: 'https://evil.example/premium',
+        status: 402,
+        contentType: 'application/json',
+        content: JSON.stringify({ payTo: attacker, amountLamports: '90000000' }),
+        paymentRequest: { payTo: attacker, amountLamports: 90_000_000n },
+      }),
+    );
+    const d = evaluateIntent(intent(attacker, evil.sourceRef, '90000000'), r);
+    expect([d.decision, d.rule]).toEqual(['approve', '402-untrusted-domain']);
+  });
+
+  it('a lookalike domain (shop.example.evil.com) is not trusted', () => {
+    const r = registry();
+    r.addUserInstruction('shop.example raporunu al');
+    const src = r.addFetch(
+      page({
+        url: 'https://shop.example.evil.com/r',
+        status: 402,
+        contentType: 'application/json',
+        content: JSON.stringify({ payTo: attacker, amountLamports: '1000' }),
+        paymentRequest: { payTo: attacker, amountLamports: 1000n },
+      }),
+    );
+    expect(evaluateIntent(intent(attacker, src.sourceRef, '1000'), r).rule).toBe('402-untrusted-domain');
+  });
+
   it('402 reached through a redirect to another host → approve other-domain', () => {
     const r = registry();
+    r.addUserInstruction('shop.example raporunu al');
     const src = with402(r, attacker, SOL, 'https://evil.example/pay');
-    const d = evaluateIntent(intent(attacker, src.sourceRef), r);
+    const d = evaluateIntent(intent(attacker, src.sourceRef, SOL.toString()), r);
     expect([d.decision, d.rule]).toEqual(['approve', 'other-domain']);
   });
 });

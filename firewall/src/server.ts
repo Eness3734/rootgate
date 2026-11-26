@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Address, TransactionSigner } from '@solana/kit';
-import { ApprovalStore, verifyOwnerSignature } from './approvals.js';
+import { APPROVAL_TTL_MS, ApprovalStore, approvalText, verifyOwnerSignature } from './approvals.js';
 import type { DecisionLog } from './decision-log.js';
 import type { FetchPage } from './fetch-page.js';
 import { inspectTransaction } from './inspect-tx.js';
@@ -90,6 +90,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     approvals.list().map((a) => ({
       approvalId: a.id,
       createdAt: new Date(a.createdAt).toISOString(),
+      expiresAt: new Date(a.createdAt + APPROVAL_TTL_MS).toISOString(),
+      /** Exact text the owner signs for approved=true. */
+      approveText: approvalText(a.id, a.intent.to, a.intent.amountLamports, true),
       intent: intentJson(a.intent),
       rule: a.decision.rule,
       reason: a.decision.reason,
@@ -102,7 +105,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const pending = approvals.peek(id);
     if (!pending) return reply.code(404).send({ error: 'Bekleyen onay yok (kullanılmış ya da süresi dolmuş).' });
     if (typeof approved !== 'boolean') return reply.code(400).send({ error: '"approved" boolean olmalı' });
-    if (!(await verifyOwnerSignature(deps.vault.owner, id, approved, ownerSignature))) {
+    if (!(await verifyOwnerSignature(deps.vault.owner, pending, approved, ownerSignature))) {
       return reply.code(401).send({ error: 'Sahip imzası geçersiz.' });
     }
     approvals.consume(id);

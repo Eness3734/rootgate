@@ -12,9 +12,8 @@ import {
   type Address,
   type Blockhash,
   type KeyPairSigner,
-  type SignatureBytes,
 } from '@solana/kit';
-import { approvalMessage, ApprovalStore, verifyOwnerSignature } from '../src/approvals.js';
+import { APPROVAL_TTL_MS, approvalMessage, ApprovalStore, approvalText, verifyOwnerSignature } from '../src/approvals.js';
 import { buildPayTransaction } from '../src/tx-builder.js';
 import { buildVaultInstruction, findTreasury, findVaultConfig, VAULT_IDL, VAULT_PROGRAM_ADDRESS } from '../src/vault-idl.js';
 import { newAddress } from './helpers.js';
@@ -103,44 +102,50 @@ describe('buildPayTransaction', () => {
 });
 
 describe('approvals', () => {
-  const intent = { to: 'x' as Address, amountLamports: 1n, sourceRef: 'src_1', note: '' };
   const decision = { decision: 'approve' as const, rule: 'page-content', reason: '', matches: [] };
+  const intentFor = (to: Address, amountLamports: bigint) => ({ to, amountLamports, sourceRef: 'src_1', note: '' });
 
-  async function ownerSign(signer: KeyPairSigner, id: string, approved: boolean) {
-    const sig = await signBytes(signer.keyPair.privateKey, approvalMessage(id, approved));
+  async function ownerSign(signer: KeyPairSigner, id: string, to: Address, amount: bigint, approved: boolean) {
+    const sig = await signBytes(signer.keyPair.privateKey, approvalMessage(id, to, amount, approved));
     return getBase58Decoder().decode(sig);
   }
 
-  it("accepts the owner's signature and rejects anyone else's", async () => {
+  it('signs a message that names the recipient and amount', () => {
+    expect(approvalText('abc', recipient, 10_000_000n, true)).toBe(`RootGate approve abc ${recipient} 10000000 true`);
+  });
+
+  it("accepts only the owner's signature over this exact recipient, amount and answer", async () => {
     const ownerSigner = await generateKeyPairSigner();
     const intruder = await generateKeyPairSigner();
     const store = new ApprovalStore();
-    const { id } = store.create(intent, decision);
+    const pending = store.create(intentFor(recipient, 10_000_000n), decision);
+    const { id } = pending;
+    const verify = (sig: unknown, approved = true) => verifyOwnerSignature(ownerSigner.address, pending, approved, sig);
 
-    expect(await verifyOwnerSignature(ownerSigner.address, id, true, await ownerSign(ownerSigner, id, true))).toBe(true);
-    expect(await verifyOwnerSignature(ownerSigner.address, id, true, await ownerSign(intruder, id, true))).toBe(false);
-    // A signature for "reject" cannot be replayed as "approve".
-    expect(await verifyOwnerSignature(ownerSigner.address, id, true, await ownerSign(ownerSigner, id, false))).toBe(false);
-    expect(await verifyOwnerSignature(ownerSigner.address, id, true, 'not-base58!')).toBe(false);
-    expect(await verifyOwnerSignature(ownerSigner.address, id, true, undefined)).toBe(false);
+    expect(await verify(await ownerSign(ownerSigner, id, recipient, 10_000_000n, true))).toBe(true);
+    // Rejected: unsigned, wrong key, different amount, different recipient, flipped answer, junk.
+    expect(await verify(undefined)).toBe(false);
+    expect(await verify(await ownerSign(intruder, id, recipient, 10_000_000n, true))).toBe(false);
+    expect(await verify(await ownerSign(ownerSigner, id, recipient, 10_000_001n, true))).toBe(false);
+    expect(await verify(await ownerSign(ownerSigner, id, agent, 10_000_000n, true))).toBe(false);
+    expect(await verify(await ownerSign(ownerSigner, id, recipient, 10_000_000n, false))).toBe(false);
+    expect(await verify(await ownerSign(ownerSigner, 'other-id', recipient, 10_000_000n, true))).toBe(false);
+    expect(await verify('not-base58!')).toBe(false);
   });
 
-  it('consumes ids once and expires them after 15 minutes', () => {
+  it('consumes ids once and expires them after 10 minutes', () => {
     let now = 0;
     const store = new ApprovalStore(() => now);
-    const a = store.create(intent, decision);
+    const a = store.create(intentFor(recipient, 1n), decision);
     expect(store.peek(a.id)).toBeDefined();
     store.consume(a.id);
     expect(store.peek(a.id)).toBeUndefined();
 
-    const b = store.create(intent, decision);
-    now = 15 * 60 * 1000 + 1;
+    const b = store.create(intentFor(recipient, 1n), decision);
+    now = APPROVAL_TTL_MS - 1;
+    expect(store.peek(b.id)).toBeDefined();
+    now = APPROVAL_TTL_MS;
     expect(store.peek(b.id)).toBeUndefined();
-  });
-
-  it('signature bytes are 64 bytes (sanity)', async () => {
-    const s = await generateKeyPairSigner();
-    const sig = (await signBytes(s.keyPair.privateKey, new Uint8Array([1]))) as SignatureBytes;
-    expect(sig.length).toBe(64);
+    expect(APPROVAL_TTL_MS).toBe(10 * 60 * 1000);
   });
 });

@@ -51,7 +51,8 @@ Sadece "şu anki faz"ın işini yap; sonraki fazlara ait özellikleri eklemeden 
 | --- | --- |
 | Kullanıcının adres defteri | Geçir (limit dahilinde) |
 | Kullanıcının kendi talimatında açıkça yazdığı adres | Geçir (limit dahilinde) |
-| Satın alınan hizmetin kendi 402 yanıtındaki `payTo` (aynı domain) | Geçir (limit dahilinde) |
+| Satın alınan hizmetin kendi 402 yanıtındaki `payTo` (aynı domain, domain bir kullanıcı talimatında geçiyor, tutar birebir aynı) | Geçir (limit dahilinde) |
+| 402 `payTo`, ama domain hiçbir kullanıcı talimatında geçmiyor | Kullanıcı onayı iste (`402-untrusted-domain`) |
 | Sayfa metni, yorum, başka domain, API cevabı | Kullanıcı onayı iste |
 | Hiçbir kayıtta yok (AI üretmiş/değiştirmiş) | Reddet |
 
@@ -88,11 +89,19 @@ Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"addr
 - `/intent` → `approve` ise `approvalId` döner; kullanıcı panelden onaylayınca `/approve/:id`
   işlemi verir. `deny` durumunda işlem dönmez.
 - **Onay imzası:** `ownerSignature`, Vault sahibinin cüzdanıyla UTF-8 mesaj
-  `firewallAgent approve <approvalId> <true|false>` üzerine attığı Ed25519 imzası (base58;
-  cüzdanın `signMessage`'ı). Onay tek kullanımlık, 15 dakikada düşer; geçersiz imza onayı tüketmez.
+  `RootGate approve <approvalId> <to> <amountLamports> <true|false>` üzerine attığı Ed25519
+  imzası (base58; cüzdanın `signMessage`'ı). Mesaj alıcıyı ve tutarı içerir: kullanıcı neyi
+  onayladığını görerek imzalar ve bir ödemenin imzası başka bir ödeme için kullanılamaz.
+  `GET /approvals` her onay için imzalanacak metni (`approveText`) verir. Onay tek kullanımlık,
+  **10 dakikada** düşer; geçersiz imza bekleyen onayı tüketmez.
 - **402 biçimi:** satıcı HTTP 402 ve JSON `{ "payTo": "<adres>", "amountLamports": "<string>" }`
   döner. payTo yalnızca istenen URL'nin kendi 402 yanıtından geldiyse "aynı domain" sayılır
-  (başka host'a yönlendirme → başka domain). Niyetteki tutar istenenden büyükse → deny.
+  (başka host'a yönlendirme → başka domain → onay).
+- **402 kuralları:** sadece 402'de istenen tutarla **birebir** eşleşen ödeme `allow`; büyükse
+  `deny payto-amount-exceeded`, küçükse `deny payto-amount-mismatch`. Ayrıca 402'nin domain'i
+  (ya da üst domain'i) bir `/user-instruction` metninde geçmeli; geçmiyorsa
+  `approve 402-untrusted-domain`, çünkü saldırganın sitesi de 402 dönebilir.
+  (`shop.example` güveni `api.shop.example`'ı kapsar, `shop.example.evil.com`'u kapsamaz.)
 - `/inspect-tx` satıcının hazır işlemini çözümler (Mimari kararlar'daki izinli/reddedilen
   talimat listesine göre); işlemi asla olduğu gibi imzalamaz.
 - **`transaction`:** firewall'un kurduğu ve cosigner olarak imzaladığı base64 işlem. Ajan
@@ -162,7 +171,14 @@ izinli olmayan adrese ödeme dener → `CosignRequired`).
 ## Güvenlik ve gizli bilgiler
 
 - Keypair, seed phrase ve API anahtarlarını **asla** koda, loga, commit'e veya sohbete yazma.
-- Test keypair'leri `keys/` klasöründe (gitignore'da).
+- Test keypair'leri `keys/` klasöründe (gitignore'da): `agent`, `firewall`, `test-merchant`
+  (`firewall/scripts/setup-devnet.ts` üretir).
+- **Anahtar ayrımı:** sahibin cüzdanı (`~/.config/solana/id.json`, `OWNER_KEYPAIR_PATH`) sadece
+  sahip araçlarında (`firewall/scripts/setup-devnet.ts`, `sign-approval.ts`) kullanılır. Ajan
+  kodu bu dosyaya hiçbir şekilde erişmez; ajan yalnızca `AGENT_KEYPAIR_PATH`'i bilir. Firewall
+  sunucusu yalnızca `FIREWALL_KEYPAIR_PATH`'i kullanır. `firewall/test/key-isolation.test.ts`
+  `firewall/src` ve `agent/` için bunu denetler.
+- Adres defterine yalnızca anahtarı bizde olan (ya da gerçek sahibi bilinen) adresler girer.
 - Gerçek ayarlar `.env`'de (gitignore'da). `.env.example` sadece anahtar adlarını boş değerlerle tutar.
 - README'de ve kodda "bu sistem kandırılamaz" gibi iddialar yazma. README'nin başında:
   "Devnet prototipi. Denetlenmedi. Gerçek parayla kullanmayın."

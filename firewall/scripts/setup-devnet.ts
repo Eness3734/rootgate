@@ -3,7 +3,8 @@
  *  1. creates keys/agent-keypair.json and keys/firewall-keypair.json if missing (gitignored only)
  *  2. initializes the Vault with the owner wallet (firewall_signer = firewall key, empty allowlist)
  *  3. deposits 1 SOL and funds the agent with a little SOL for fees
- *  4. writes public addresses to firewall/config/vault.json
+ *  4. creates keys/test-merchant-keypair.json and makes it the only address-book entry
+ *  5. writes public addresses to firewall/config/vault.json
  * Only public addresses are printed. Safe to re-run.
  */
 import { execFileSync } from 'node:child_process';
@@ -56,7 +57,9 @@ function assertGitIgnored(path: string): void {
   }
 }
 
-for (const path of [config.agentKeypairPath, config.firewallKeypairPath]) {
+const merchantKeypairPath = resolve(REPO_ROOT, 'keys/test-merchant-keypair.json');
+
+for (const path of [config.agentKeypairPath, config.firewallKeypairPath, merchantKeypairPath]) {
   assertGitIgnored(path);
   const created = createKeypairFileIfMissing(path);
   console.log(`${created ? 'created' : 'exists '} ${relative(REPO_ROOT, path)}`);
@@ -65,9 +68,18 @@ for (const path of [config.agentKeypairPath, config.firewallKeypairPath]) {
 const owner = await loadKeypairSigner(ownerKeypairPath());
 const agent = await loadKeypairSigner(config.agentKeypairPath);
 const firewall = await loadKeypairSigner(config.firewallKeypairPath);
+const merchant = await loadKeypairSigner(merchantKeypairPath);
 console.log(`owner    ${owner.address}`);
 console.log(`agent    ${agent.address}`);
 console.log(`firewall ${firewall.address}`);
+console.log(`merchant ${merchant.address} (test-merchant)`);
+
+// The address book holds only addresses whose keys we control.
+writeFileSync(
+  resolve(REPO_ROOT, 'firewall/config/address-book.json'),
+  JSON.stringify([{ label: 'Test satıcı (test-merchant)', address: merchant.address }], null, 2) + '\n',
+);
+console.log('wrote firewall/config/address-book.json');
 
 const rpc = createSolanaRpc(config.rpcUrl);
 const rpcSubscriptions = createSolanaRpcSubscriptions(config.rpcUrl.replace(/^http/, 'ws'));
