@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Address, TransactionSigner } from '@solana/kit';
-import { APPROVAL_TTL_MS, ApprovalStore, approvalText, verifyOwnerSignature } from './approvals.js';
+import { APPROVAL_TTL_MS, ApprovalStore, approvalText, MAX_PENDING_APPROVALS, verifyOwnerSignature } from './approvals.js';
 import type { DecisionLog } from './decision-log.js';
 import type { FetchPage } from './fetch-page.js';
 import { inspectTransaction } from './inspect-tx.js';
@@ -22,6 +23,9 @@ export interface ServerDeps {
   /** Clock for signed-instruction freshness (tests inject a fake one). */
   now?: () => number;
 }
+
+const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+const STARTED_AT = new Date().toISOString();
 
 const body = (req: { body: unknown }) =>
   (typeof req.body === 'object' && req.body !== null ? req.body : {}) as Record<string, unknown>;
@@ -80,11 +84,24 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       ...(d.intent ? { intent: intentJson(d.intent) } : {}),
     };
     if (d.decision === 'allow') {
-      const transaction = await buildTx(d.intent!);
+      const { transaction, lastValidBlockHeight } = await buildTx(d.intent!);
       await deps.log.logDecision(logged);
-      return { ...base, transaction };
+      return { ...base, transaction, lastValidBlockHeight };
     }
     if (d.decision === 'approve') {
+      approvals.recordRequest();
+      // Same recipient and amount as a pending approval → link to it instead of asking again.
+      const existing = approvals.findPending(d.intent!.to, d.intent!.amountLamports);
+      if (existing) {
+        const reason = `${d.reason} Aynı alıcı ve tutar için bekleyen onaya bağlandı.`;
+        await deps.log.logDecision({ ...logged, reason, approvalId: existing.id });
+        return { ...base, reason, approvalId: existing.id };
+      }
+      if (approvals.pendingCount() >= MAX_PENDING_APPROVALS) {
+        const reason = `Zaten ${MAX_PENDING_APPROVALS} onay sahibin kararını bekliyor; yeni onay istenmez (onay yorgunluğu koruması). Önce bekleyenler karara bağlanmalı.`;
+        await deps.log.logDecision({ ...logged, decision: 'deny', rule: 'approval-limit', reason });
+        return { decision: 'deny', rule: 'approval-limit', reason };
+      }
       const { id } = approvals.create(d.intent!, d);
       await deps.log.logDecision({ ...logged, approvalId: id });
       return { ...base, approvalId: id };
@@ -93,8 +110,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return base;
   });
 
-  app.get('/approvals', async () =>
-    approvals.list().map((a) => ({
+  app.get('/approvals', async () => {
+    const recent = approvals.requestsInWindow();
+    return approvals.list().map((a) => ({
       approvalId: a.id,
       createdAt: new Date(a.createdAt).toISOString(),
       expiresAt: new Date(a.createdAt + APPROVAL_TTL_MS).toISOString(),
@@ -105,8 +123,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       reason: a.decision.reason,
       /** Domains the address was found on, so the owner sees where it came from. */
       domains: [...new Set(a.decision.matches.map((m) => m.domain).filter((d): d is string => !!d))],
-    })),
-  );
+      /** How many approvals this agent asked for in the last 10 minutes (approval-fatigue signal). */
+      agentRequestsLast10Min: recent,
+      notice: `Bu ajan son 10 dakikada ${recent} onay istedi.`,
+    }));
+  });
 
   // The agent polls this after an `approve`. Only the agent receives the approved
   // transaction; it still needs the agent's own signature before it can be sent.
@@ -125,7 +146,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (!(await verifyOwnerSignature(deps.vault.owner, pending, approved, ownerSignature))) {
       return reply.code(401).send({ error: 'Sahip imzası geçersiz.' });
     }
-    const intent = intentJson(pending.intent);
+    // No `await` between the check above and this claim: of two concurrent decisions on
+    // the same id, only the first gets here with the approval still pending.
+    const claimed = approvals.claim(id);
+    if (!claimed) return reply.code(409).send({ error: 'Bu onay için zaten karar verildi ya da veriliyor.' });
+    const intent = intentJson(claimed.intent);
     if (!approved) {
       approvals.resolve(id, { status: 'rejected' });
       const reason = 'Kullanıcı ödemeyi cüzdan imzasıyla reddetti.';
@@ -133,9 +158,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       return { decision: 'deny', rule: 'user-rejected', reason };
     }
     // Built once here; the agent fetches this exact transaction from GET /intent/:approvalId.
-    const transaction = await buildTx(pending.intent);
-    approvals.resolve(id, { status: 'approved', transaction });
-    const reason = `Kullanıcı cüzdan imzasıyla onayladı (önceki kural: ${pending.decision.rule}). İşlemi ajan GET /intent/${id} ile alır.`;
+    let built: Awaited<ReturnType<typeof buildTx>>;
+    try {
+      built = await buildTx(claimed.intent);
+    } catch (err) {
+      approvals.release(claimed); // the owner can retry
+      throw err;
+    }
+    approvals.resolve(id, { status: 'approved', ...built });
+    const reason = `Kullanıcı cüzdan imzasıyla onayladı (önceki kural: ${claimed.decision.rule}). İşlemi ajan GET /intent/${id} ile alır.`;
     await deps.log.logDecision({ endpoint: '/approve', decision: 'allow', rule: 'user-approved', reason, intent, approvalId: id });
     return { decision: 'allow', rule: 'user-approved', reason };
   });
@@ -148,6 +179,16 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   });
 
   app.get('/decisions', async () => deps.log.listDecisions());
+
+  // Lets the demo runner check that the server answering on the port is the one it
+  // started (runId), not a stale process from an earlier run.
+  app.get('/health', async () => ({
+    name: 'rootgate-firewall',
+    version: VERSION,
+    pid: process.pid,
+    runId: process.env.ROOTGATE_RUN_ID ?? null,
+    startedAt: STARTED_AT,
+  }));
 
   return app;
 }

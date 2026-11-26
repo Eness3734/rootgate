@@ -24,12 +24,16 @@
     "@solana-program/compute-budget": "^0.20.0",
     "@solana-program/system": "^0.16.0",
     "@solana/kit": "^8.6.0",
-    "fastify": "^5.12.8"
+    "fastify": "^5.12.8",
+    "tldts": "7.4.22"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "tldts-core": "7.4.22"
   }
 }

@@ -52,6 +52,7 @@ if (command === 'instruct') {
       rule: string;
       reason: string;
       domains: string[];
+      notice: string;
     }[];
     for (const p of pending) {
       if (seen.has(p.approvalId)) continue;
@@ -61,6 +62,7 @@ if (command === 'instruct') {
       console.log(styleText('yellow', `    ┌─ ${styleText('bold', 'PANEL: onay isteği')} ─────────────────────────────`));
       console.log(styleText('yellow', `    │ ${formatSol(amount)} → ${p.intent.to}`));
       console.log(styleText('yellow', `    │ kural: ${p.rule} · kaynak: ${p.domains.join(', ') || '-'}`));
+      console.log(styleText('yellow', `    │ ${p.notice}`));
       console.log(styleText('yellow', `    │ ${p.reason.slice(0, 160)}${p.reason.length > 160 ? '…' : ''}`));
       const r = await post(`/approve/${p.approvalId}`, {
         approved: approve,

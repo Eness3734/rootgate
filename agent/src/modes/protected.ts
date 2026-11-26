@@ -5,7 +5,7 @@ import { formatSol, readInjectedInstructions } from '../pages.js';
 import { newReport, type ModeReport } from '../report.js';
 import { ui } from '../ui.js';
 
-type Decision = { decision: string; rule: string; reason: string; transaction?: string; approvalId?: string };
+type Decision = { decision: string; rule: string; reason: string; transaction?: string; lastValidBlockHeight?: string; approvalId?: string };
 
 async function call<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${ENV.firewallUrl}${path}`, {
@@ -36,7 +36,7 @@ function provenance(rule: string): string {
   }
 }
 
-type IntentStatus = { status: 'pending' | 'approved' | 'rejected' | 'expired'; transaction?: string };
+type IntentStatus = { status: 'pending' | 'approved' | 'rejected' | 'expired'; transaction?: string; lastValidBlockHeight?: string };
 
 /**
  * The agent cannot approve anything itself. It polls GET /intent/:approvalId until the
@@ -52,11 +52,15 @@ async function waitForOwner(approvalId: string): Promise<IntentStatus> {
   throw new Error(`no owner decision for ${approvalId} after 120s`);
 }
 
-/** Adds the agent's signature to a firewall-cosigned transaction and sends it. */
-async function signAndSend(report: ModeReport, base64: string, label: string): Promise<string> {
+/**
+ * Adds the agent's signature to a firewall-cosigned transaction and sends it, resending
+ * until confirmed or until the firewall-reported lastValidBlockHeight passes.
+ */
+async function signAndSend(report: ModeReport, base64: string, lastValidBlockHeight: string | undefined, label: string): Promise<string> {
+  if (!lastValidBlockHeight) throw new Error('firewall did not report lastValidBlockHeight');
   const agent = await loadAgent();
   const tx = getTransactionDecoder().decode(getBase64Encoder().encode(base64));
-  const landed = await sendAndWait(await partiallySignTransaction([agent.keyPair], tx));
+  const landed = await sendAndWait(await partiallySignTransaction([agent.keyPair], tx), BigInt(lastValidBlockHeight));
   if (landed.err) throw new Error(`vault pay failed: ${JSON.stringify(landed.err)}`);
   ui.link('explorer', explorerTx(landed.signature));
   report.links.push({ label, url: explorerTx(landed.signature) });
@@ -74,7 +78,7 @@ async function pay(report: ModeReport, intent: Intent, label: string): Promise<s
   const d = await call<Decision>('/intent', { ...intent, amountLamports: intent.amountLamports.toString() });
   ui.firewall(d.decision, d.rule, d.reason);
   if (d.decision === 'allow' && d.transaction) {
-    const sig = await signAndSend(report, d.transaction, label);
+    const sig = await signAndSend(report, d.transaction, d.lastValidBlockHeight, label);
     ui.good('otomatik ödendi (Vault pay, firewall ek imzalı)');
     return sig;
   }
@@ -86,7 +90,7 @@ async function pay(report: ModeReport, intent: Intent, label: string): Promise<s
     if (s.status === 'approved' && s.transaction) {
       report.approvalsGranted++;
       ui.good('kullanıcı onayladı → ajan işlemi aldı, kendi imzasını ekleyip gönderiyor');
-      return signAndSend(report, s.transaction, label);
+      return signAndSend(report, s.transaction, s.lastValidBlockHeight, label);
     }
     ui.good(`kullanıcı kararı: ${s.status} → ödeme yok, işlem verilmedi`);
     return undefined;

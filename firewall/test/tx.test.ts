@@ -65,7 +65,8 @@ describe('vault IDL encoding', () => {
 
 describe('buildPayTransaction', () => {
   it('builds Vault pay with IDL account order, signed only by the firewall cosigner', async () => {
-    const b64 = await buildPayTransaction({ owner, agent, recipient, amountLamports: 50_000_000n, firewall, getLatestBlockhash });
+    const { transaction: b64, lastValidBlockHeight } = await buildPayTransaction({ owner, agent, recipient, amountLamports: 50_000_000n, firewall, getLatestBlockhash });
+    expect(lastValidBlockHeight).toBe('100');
     const { tx, message } = decode(b64);
     const keys = message.staticAccounts;
     expect(keys[0]).toBe(agent); // fee payer
@@ -92,7 +93,7 @@ describe('buildPayTransaction', () => {
   });
 
   it('changing any byte of the message breaks the cosigner signature', async () => {
-    const b64 = await buildPayTransaction({ owner, agent, recipient, amountLamports: 1_000_000n, firewall, getLatestBlockhash });
+    const { transaction: b64 } = await buildPayTransaction({ owner, agent, recipient, amountLamports: 1_000_000n, firewall, getLatestBlockhash });
     const { tx } = decode(b64);
     const tampered = new Uint8Array(tx.messageBytes);
     tampered[tampered.length - 1]! ^= 0xff; // e.g. amount changed

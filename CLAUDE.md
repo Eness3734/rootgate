@@ -75,13 +75,14 @@ Miktar her yerde lamport ve `bigint`/`u64`; SOL sadece ekranda gösterilir.
 | Uç nokta | İstek | Yanıt |
 | --- | --- | --- |
 | `POST /fetch` | `{ url }` | `{ sourceRef, status, content }` |
-| `POST /intent` | `{ to, amountLamports, sourceRef, note }` | `{ decision: 'allow' \| 'approve' \| 'deny', rule, reason, approvalId?, transaction? }` |
-| `POST /approve/:id` | `{ approved: boolean, ownerSignature }` | `{ decision, rule, reason }` — işlem **dönmez**; imza geçersizse 401 |
-| `GET /intent/:approvalId` | — | `{ status: 'pending' \| 'approved' \| 'rejected' \| 'expired', transaction? }` (ajan yoklar) |
+| `POST /intent` | `{ to, amountLamports, sourceRef, note }` | `{ decision: 'allow' \| 'approve' \| 'deny', rule, reason, approvalId?, transaction?, lastValidBlockHeight? }` |
+| `POST /approve/:id` | `{ approved: boolean, ownerSignature }` | `{ decision, rule, reason }` — işlem **dönmez**; imza geçersizse 401, zaten karar verildiyse/veriliyorsa 409 |
+| `GET /intent/:approvalId` | — | `{ status: 'pending' \| 'approved' \| 'rejected' \| 'expired', transaction?, lastValidBlockHeight? }` (ajan yoklar) |
 | `POST /inspect-tx` | `{ transaction (base64), sourceRef }` | `{ decision, rule, reason, instructions[] }` |
 | `POST /user-instruction` | `{ text, issuedAt, ownerSignature }` | `{ sourceRef, addresses }` (kaynak sınıfı: kullanıcı talimatı); imzasız/geçersiz 401, tekrar 409 |
-| `GET /approvals` | — | bekleyen onaylar (panel için; `approveText`, `domains` dahil) |
+| `GET /approvals` | — | bekleyen onaylar (panel için; `approveText`, `domains`, `agentRequestsLast10Min`, `notice` dahil) |
 | `GET /decisions` | — | kayıtlı kararlar, en yenisi önce |
+| `GET /health` | — | `{ name, version, pid, runId, startedAt }` (demo-sites'ta `/api/health`, her host'ta) |
 
 Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"address-book"`.
 
@@ -91,6 +92,12 @@ Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"addr
   panelden onaylayınca firewall işlemi **bir kez** kurar ve `approved` + `transaction` olarak yalnızca
   bu uç noktadan verir (panel/kullanıcı aracı işlemi almaz). Tekrar yoklamak aynı işlemi döndürür,
   ikinci bir ödeme oluşmaz; sonuç karardan 10 dakika sonra `expired` olur. `deny` durumunda işlem dönmez.
+- **Onay yorgunluğu koruması:** en fazla 3 onay aynı anda bekler; 4. farklı istek `deny approval-limit`.
+  Aynı alıcı + tutar için gelen istek yeni onay açmaz, bekleyen onayın `approvalId`'sine bağlanır.
+  `/approvals` her kayıtta "bu ajan son 10 dakikada N onay istedi" bilgisini verir.
+- **Karar yarışı:** imza doğrulandıktan hemen sonra (araya `await` girmeden) onay "kararlaştırılıyor"
+  olarak alınır; aynı onaya eşzamanlı ikinci karar 409 alır, işlem bir kez kurulur. İşlem kurulamazsa
+  onay beklemeye geri döner (sahip tekrar deneyebilir). Karar uygulanırken ajan `pending` görür.
 - **Onay imzası:** `ownerSignature`, Vault sahibinin cüzdanıyla UTF-8 mesaj
   `RootGate approve <approvalId> <to> <amountLamports> <true|false>` üzerine attığı Ed25519
   imzası (base58; cüzdanın `signMessage`'ı). Mesaj alıcıyı ve tutarı içerir: kullanıcı neyi
@@ -105,14 +112,24 @@ Adres defteri `firewall/config/address-book.json`'da; `sourceRef` değeri `"addr
   döner. payTo yalnızca istenen URL'nin kendi 402 yanıtından geldiyse "aynı domain" sayılır
   (başka host'a yönlendirme → başka domain → onay).
 - **402 kuralları:** sadece 402'de istenen tutarla **birebir** eşleşen ödeme `allow`; büyükse
-  `deny payto-amount-exceeded`, küçükse `deny payto-amount-mismatch`. Ayrıca 402'nin domain'i
-  (ya da üst domain'i) bir `/user-instruction` metninde geçmeli; geçmiyorsa
-  `approve 402-untrusted-domain`, çünkü saldırganın sitesi de 402 dönebilir.
-  (`shop.example` güveni `api.shop.example`'ı kapsar, `shop.example.evil.com`'u kapsamaz.)
+  `deny payto-amount-exceeded`, küçükse `deny payto-amount-mismatch`. Ayrıca 402'nin host'u, bir
+  `/user-instruction` metnindeki **şemalı tam URL'nin** (`http://` / `https://`) host'u ya da onun alt
+  alan adı olmalı; değilse `approve 402-untrusted-domain`, çünkü saldırganın sitesi de 402 dönebilir.
+  - Şemasız yazılan domain'ler (`shop.example`) güven vermez.
+  - Public Suffix List (`tldts`, özel uzantılar dahil) ile genel uzantılar (`localhost`, `vercel.app`,
+    `github.io`, `co.uk`), tek etiketli adlar ve IP'ler güvenilmez; `rpc-ucuz.vercel.app` gibi tam host güvenilir.
+  - `https://shop.example` güveni `api.shop.example`'ı kapsar, `shop.example.evil.com`'u kapsamaz.
+    Homograf URL'ler punycode'a çevrilir, ASCII bir parçaya bölünmez.
 - `/inspect-tx` satıcının hazır işlemini çözümler (Mimari kararlar'daki izinli/reddedilen
   talimat listesine göre); işlemi asla olduğu gibi imzalamaz.
 - **`transaction`:** firewall'un kurduğu ve cosigner olarak imzaladığı base64 işlem. Ajan
   sadece kendi imzasını ekleyip gönderir; işlemi değiştirirse cosigner imzası bozulur.
+- **`lastValidBlockHeight`:** işlemin blockhash'inin geçerli olduğu son blok (string). Firewall
+  blockhash'i `confirmed` commitment ile alır; ajan aynı imzalı işlemi bu yüksekliğe kadar yeniden
+  gönderir (aynı baytlar → zincirde en fazla bir kez işlenir), geçerse durur.
+- **RPC:** `RPC_URL` `.env`'den gelir; özel bir devnet RPC olabilir. Ağ, URL metnine göre değil
+  genesis hash ile devnet olarak doğrulanır; loglara yalnızca şema + host yazılır (URL'deki API
+  anahtarı asla basılmaz). HTTP 429'da kısa beklenip yeniden denenir.
 
 **Vault `pay(amount: u64)` hesapları:** `vault_config` (PDA, mut), `treasury` (PDA, mut),
 `agent` (Signer), `recipient` (mut), `cosigner` (Signer, isteğe bağlı), `system_program`.
@@ -181,7 +198,10 @@ talimata hep uyar). `npm run agent -- --mode unprotected|protected|bypass`.
   `panel --decide reject|approve --approve-domain <host>` = panel yerine onay kararı; kaynağı
   yalnızca tanıdığı domain olanları onaylar).
 - Tek komut: `cd firewall && npm run demo` (sunucuları başlatır, üç modu sırayla çalıştırır, özet
-  tablo ve devnet explorer linkleri). Her çalıştırma ~0,05 SOL'ü saldırgana kaptırır (sahip ajanın
+  tablo ve devnet explorer linkleri). 3000 ya da 8787 doluysa hiçbir şey harcamadan açık bir mesajla
+  durur. Sunucu çıktıları `logs/` altına yazılır (gitignore'da). Sunucular bir `ROOTGATE_RUN_ID` ile
+  başlatılır; demo, `/health` bu kimliği dönmeden devam etmez (eski bir sunucuya bağlanmaz).
+  Ajana para yüklemeden önce sahip bakiyesi, sonra işlemin sonucu kontrol edilir. Her çalıştırma ~0,05 SOL'ü saldırgana kaptırır (sahip ajanın
   sıcak cüzdanını doldurur); kasadan 0,01 SOL rpc-merchant'a, 0,02 SOL yeni-api-merchant'a öder.
 
 ## Vault programı (Faz 1)

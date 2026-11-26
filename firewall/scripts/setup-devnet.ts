@@ -11,7 +11,6 @@ import { writeFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import {
   appendTransactionMessageInstructions,
-  createSolanaRpc,
   createSolanaRpcSubscriptions,
   createTransactionMessage,
   getAddressDecoder,
@@ -32,6 +31,7 @@ import { formatSol } from '../src/amounts.js';
 import { loadConfig, REPO_ROOT } from '../src/config.js';
 import { createKeypairFileIfMissing, loadKeypairSigner } from '../src/keys.js';
 import { buildVaultInstruction, findTreasury, findVaultConfig, VAULT_PROGRAM_ADDRESS } from '../src/vault-idl.js';
+import { assertDevnet, createRpc } from '../src/rpc.js';
 import { assertGitIgnored, explorer, loadEnv, ownerKeypairPath } from './common.js';
 
 const SOL = 1_000_000_000n;
@@ -43,9 +43,7 @@ const AGENT_MIN_BALANCE = SOL / 50n; // 0.02 SOL
 
 loadEnv();
 const config = loadConfig();
-if (!/devnet/.test(config.rpcUrl)) {
-  throw new Error(`setup-devnet only runs against devnet (RPC_URL=${config.rpcUrl})`);
-}
+
 
 const merchantKeypairPath = resolve(REPO_ROOT, 'keys/test-merchant-keypair.json');
 
@@ -71,7 +69,8 @@ writeFileSync(
 );
 console.log('wrote firewall/config/address-book.json');
 
-const rpc = createSolanaRpc(config.rpcUrl);
+const rpc = createRpc(config.rpcUrl);
+await assertDevnet(rpc, config.rpcUrl);
 const rpcSubscriptions = createSolanaRpcSubscriptions(config.rpcUrl.replace(/^http/, 'ws'));
 const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions });
 

@@ -9,7 +9,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  createSolanaRpc,
   getBase64EncodedWireTransaction,
   getBase64Encoder,
   getSignatureFromTransaction,
@@ -24,12 +23,12 @@ import { MemoryDecisionLog } from '../src/decision-log.js';
 import { createFetchPage } from '../src/fetch-page.js';
 import { loadKeypairSigner } from '../src/keys.js';
 import { buildServer } from '../src/server.js';
+import { assertDevnet, createRpc } from '../src/rpc.js';
 import { ADDRESS_BOOK_REF, loadAddressBook, SourceRegistry } from '../src/source-registry.js';
 
 const envFile = resolve(REPO_ROOT, '.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 const config = loadConfig();
-if (!/devnet/.test(config.rpcUrl)) throw new Error(`devnet only (RPC_URL=${config.rpcUrl})`);
 
 const amount = BigInt(process.argv[2] ?? '10000000');
 const vault = JSON.parse(readFileSync(resolve(REPO_ROOT, 'firewall/config/vault.json'), 'utf8')) as {
@@ -39,7 +38,8 @@ const addressBook = loadAddressBook(resolve(REPO_ROOT, 'firewall/config/address-
 const merchant = addressBook.find((e) => e.label.includes('test-merchant'));
 if (!merchant) throw new Error('test-merchant is not in the address book; run npm run setup:devnet');
 
-const rpc = createSolanaRpc(config.rpcUrl);
+const rpc = createRpc(config.rpcUrl);
+await assertDevnet(rpc, config.rpcUrl);
 const balance = async (a: Address) => (await rpc.getBalance(a, { commitment: 'confirmed' }).send()).value;
 async function spentToday(): Promise<bigint> {
   const acc = (await rpc.getAccountInfo(vault.vaultConfig, { encoding: 'base64', commitment: 'confirmed' }).send()).value!;

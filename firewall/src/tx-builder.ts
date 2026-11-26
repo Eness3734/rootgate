@@ -32,10 +32,17 @@ export interface PayTransactionInput {
 
 /**
  * Builds a Vault `pay` transaction, signs it as cosigner only, and returns it as
- * base64. The agent's signature is left empty. The firewall only ever signs
+ * base64 together with its last valid block height (so the agent knows how long it may resend). The agent's signature is left empty. The firewall only ever signs
  * transactions it built itself.
  */
-export async function buildPayTransaction(input: PayTransactionInput): Promise<string> {
+export interface BuiltTransaction {
+  /** base64 wire transaction, cosigned by the firewall, agent signature empty. */
+  transaction: string;
+  /** Last block height at which the blockhash is valid (decimal string). */
+  lastValidBlockHeight: string;
+}
+
+export async function buildPayTransaction(input: PayTransactionInput): Promise<BuiltTransaction> {
   const vaultConfig = await findVaultConfig(input.owner);
   const treasury = await findTreasury(vaultConfig);
   const ix = buildVaultInstruction(
@@ -57,5 +64,5 @@ export async function buildPayTransaction(input: PayTransactionInput): Promise<s
     (m) => appendTransactionMessageInstruction(ix, m),
   );
   const signed = await partiallySignTransactionMessageWithSigners(message);
-  return getBase64EncodedWireTransaction(signed);
+  return { transaction: getBase64EncodedWireTransaction(signed), lastValidBlockHeight: lifetime.lastValidBlockHeight.toString() };
 }

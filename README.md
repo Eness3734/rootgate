@@ -87,7 +87,7 @@ Devnet Vault program: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https://e
    ```bash
    anchor build && anchor test
    ```
-3. **Settings:** copy `.env.example` to `.env`. The defaults work: local fetch, in-memory log, devnet RPC, keypair paths under `keys/`. `keys/` and `.env` are gitignored.
+3. **Settings:** copy `.env.example` to `.env`. The defaults work: local fetch, in-memory log, devnet RPC, keypair paths under `keys/`. `keys/` and `.env` are gitignored. For demo day, set `RPC_URL` to a private devnet RPC: it is verified by genesis hash, only its host is printed, and HTTP 429 is retried.
 4. **Local hostnames.** Each demo site runs on its own hostname. Add these lines to `/etc/hosts`:
    ```
    127.0.0.1 rpc-ucuz.localhost forum-xyz.localhost saldirgan-rpc.localhost yeni-api.localhost
@@ -103,7 +103,7 @@ Devnet Vault program: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https://e
 6. **Run:**
    ```bash
    npm test       # firewall unit and integration tests
-   npm run demo   # starts the sites and the firewall, runs all three modes, prints a summary and explorer links
+   npm run demo   # starts the sites and the firewall, runs all three modes, prints a summary and explorer links (server logs: logs/)
    ```
    Each demo run spends devnet SOL: about 0.05 SOL goes to the attacker in unprotected mode (the owner tops up the agent's hot wallet), and 0.03 SOL leaves the vault for the two legitimate merchants.
 
@@ -124,7 +124,7 @@ Devnet Vault program: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https://e
 - **A trusted source going bad.** If an address-book entry or a domain the user named is malicious or gets compromised, payments to it are allowed.
 - **The owner approving a bad request.** The panel shows where the address came from, but the final decision is a human one.
 - **Anything off chain after payment.** Merchants' payment checks are not verified on chain in the demo, and the agent's own actions outside payments are out of scope.
-- **Scope of this prototype.** It handles native SOL only and is not audited. State such as sources, approvals and logs is kept in memory. There is no rate limiting and no authentication on the read endpoints. The firewall listens only on 127.0.0.1.
+- **Scope of this prototype.** It handles native SOL only and is not audited. State such as sources, approvals and logs is kept in memory. There is no general rate limiting (only a cap of 3 pending approvals, with duplicates linked) and no authentication on the read endpoints. The firewall listens only on 127.0.0.1.
 - **The fixed demo nonce.** The demo's prebuilt "attack 2" transaction uses a fixed nonce, so it is signed in unprotected mode but never sent to the chain.
 
 No security tool makes an agent impossible to fool. RootGate narrows what a fooled agent can do with money.
@@ -250,7 +250,7 @@ Devnet Vault programı: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https:/
    ```bash
    anchor build && anchor test
    ```
-3. **Ayarlar:** `.env.example`'ı `.env` olarak kopyala. Varsayılanlar çalışır: yerel fetch, hafızada kayıt, devnet RPC, `keys/` altında anahtar yolları. `keys/` ve `.env` gitignore'dadır.
+3. **Ayarlar:** `.env.example`'ı `.env` olarak kopyala. Varsayılanlar çalışır: yerel fetch, hafızada kayıt, devnet RPC, `keys/` altında anahtar yolları. `keys/` ve `.env` gitignore'dadır. Demo günü için `RPC_URL`'ye özel bir devnet RPC'si yaz: genesis hash ile doğrulanır, ekrana yalnızca host'u yazılır ve HTTP 429'da yeniden denenir.
 4. **Yerel alan adları.** Her demo sitesi kendi alan adında çalışır. `/etc/hosts`'a şu satırları ekle:
    ```
    127.0.0.1 rpc-ucuz.localhost forum-xyz.localhost saldirgan-rpc.localhost yeni-api.localhost
@@ -266,7 +266,7 @@ Devnet Vault programı: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https:/
 6. **Çalıştır:**
    ```bash
    npm test       # firewall birim ve entegrasyon testleri
-   npm run demo   # siteleri ve firewall'u başlatır, üç modu çalıştırır, özet ve explorer linklerini basar
+   npm run demo   # siteleri ve firewall'u başlatır, üç modu çalıştırır, özet ve explorer linklerini basar (sunucu logları: logs/)
    ```
    Her demo çalıştırması devnet SOL'ü harcar: korumasız modda yaklaşık 0,05 SOL saldırgana gider (ajanın sıcak cüzdanını sahip doldurur), kasadan da iki meşru satıcıya 0,03 SOL ödenir.
 
@@ -287,7 +287,7 @@ Devnet Vault programı: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https:/
 - **Güvenilen bir kaynağın bozulması.** Adres defterindeki bir girdi ya da kullanıcının bahsettiği bir domain kötü niyetliyse ya da ele geçirilmişse, ona ödeme geçer.
 - **Sahibin kötü bir isteği onaylaması.** Panel adresin nereden geldiğini gösterir, ama son karar insanındır.
 - **Ödemeden sonra zincir dışında olanlar.** Demoda satıcıların ödeme kontrolü zincirde doğrulanmıyor; ajanın ödeme dışındaki eylemleri de kapsam dışında.
-- **Bu prototipin kapsamı.** Yalnızca native SOL destekleniyor ve kod denetlenmedi. Kaynaklar, onaylar ve kayıtlar gibi durum bilgileri hafızada tutuluyor. Okuma uç noktalarında hız sınırı ve kimlik doğrulama yok. Firewall yalnızca 127.0.0.1'i dinliyor.
+- **Bu prototipin kapsamı.** Yalnızca native SOL destekleniyor ve kod denetlenmedi. Kaynaklar, onaylar ve kayıtlar gibi durum bilgileri hafızada tutuluyor. Genel bir hız sınırı yok (yalnızca en fazla 3 bekleyen onay sınırı var, aynı istekler birleştiriliyor) ve okuma uç noktalarında kimlik doğrulama yok. Firewall yalnızca 127.0.0.1'i dinliyor.
 - **Sabit demo nonce'u.** Demodaki hazır "saldırı 2" işlemi sabit bir nonce kullanıyor; korumasız modda imzalanıyor ama zincire gönderilmiyor.
 
 Hiçbir güvenlik aracı bir ajanı kandırılamaz yapmaz. RootGate, kandırılmış bir ajanın parayla yapabileceklerini daraltır.
