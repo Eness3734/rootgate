@@ -29,6 +29,43 @@ export function firewallBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return (env.FIREWALL_URL || DEFAULT_FIREWALL_URL).replace(/\/+$/, '');
 }
 
+/** The panel polls every 2 s; a firewall that hangs must not hang the panel. */
+export const FIREWALL_TIMEOUT_MS = 3000;
+
+/** Scheme + host only, so nothing after the host (e.g. a token) ever reaches the browser. */
+export function firewallOrigin(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return '(geçersiz FIREWALL_URL)';
+  }
+}
+
+/** Turns a failed firewall request into a message the owner can act on. */
+export function describeFirewallError(err: unknown, url: string): string {
+  const e = (err ?? {}) as { name?: string; message?: string; cause?: { code?: string } };
+  let why: string;
+  if (e.name === 'TimeoutError' || e.name === 'AbortError') {
+    why = `${FIREWALL_TIMEOUT_MS / 1000} sn içinde yanıt vermedi`;
+  } else if (e.cause?.code === 'ECONNREFUSED') {
+    why = 'bağlantı reddedildi — firewall çalışmıyor (demo bitince kapanır)';
+  } else if (e.cause?.code === 'UND_ERR_SOCKET' || e.cause?.code === 'ECONNRESET') {
+    // The firewall closed an open keep-alive connection: it just stopped.
+    why = 'bağlantı koptu — firewall çalışmıyor (demo bitince kapanır)';
+  } else {
+    why = e.cause?.code || e.message || 'bilinmeyen hata';
+  }
+  return `Firewall bağlantısı yok (${firewallOrigin(url)}): ${why}`;
+}
+
+async function getJsonArray<T>(fetchFn: typeof fetch, url: string): Promise<T[]> {
+  const res = await fetchFn(url, { cache: 'no-store', signal: AbortSignal.timeout(FIREWALL_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`HTTP ${res.status} (${new URL(url).pathname})`);
+  const body: unknown = await res.json();
+  if (!Array.isArray(body)) throw new Error(`beklenmeyen yanıt biçimi (${new URL(url).pathname})`);
+  return body as T[];
+}
+
 export function readVaultMetadata(rootDir = REPO_ROOT): VaultMetadata | null {
   const file = resolve(rootDir, 'firewall/config/vault.json');
   if (!existsSync(file)) return null;
@@ -116,8 +153,19 @@ export async function loadPanelState(deps: LoadPanelStateDeps = {}): Promise<Pan
   const fwUrl = (deps.firewallUrl || firewallBaseUrl()).replace(/\/+$/, '');
   const fetchFn = deps.fetchImpl ?? fetch;
   const nowDate = deps.now ? deps.now() : new Date();
-  const vaultMeta = readVaultMetadata(deps.rootDir);
-  const addressBook = readAddressBook(deps.rootDir);
+  let onChainVault: OnChainVaultState | null = null;
+  let onChainError: string | undefined;
+
+  // A broken config file must not turn /api/state into a 500 (the client would keep
+  // showing stale data with no explanation).
+  let vaultMeta: VaultMetadata | null = null;
+  let addressBook: AddressBookEntry[] = [];
+  try {
+    vaultMeta = readVaultMetadata(deps.rootDir);
+    addressBook = readAddressBook(deps.rootDir);
+  } catch (err) {
+    onChainError = `Yapılandırma okunamadı: ${(err as Error).message}`;
+  }
 
   let firewallOnline = false;
   let firewallError: string | undefined;
@@ -125,22 +173,16 @@ export async function loadPanelState(deps: LoadPanelStateDeps = {}): Promise<Pan
   let decisions: DecisionView[] = [];
 
   try {
-    const [appRes, decRes] = await Promise.all([
-      fetchFn(`${fwUrl}/approvals`, { cache: 'no-store' }),
-      fetchFn(`${fwUrl}/decisions`, { cache: 'no-store' }),
+    [approvals, decisions] = await Promise.all([
+      getJsonArray<PendingApprovalView>(fetchFn, `${fwUrl}/approvals`),
+      getJsonArray<DecisionView>(fetchFn, `${fwUrl}/decisions`),
     ]);
-    if (!appRes.ok || !decRes.ok) {
-      throw new Error(`Firewall HTTP status: approvals=${appRes.status}, decisions=${decRes.status}`);
-    }
-    approvals = (await appRes.json()) as PendingApprovalView[];
-    decisions = (await decRes.json()) as DecisionView[];
     firewallOnline = true;
   } catch (err) {
-    firewallError = (err as Error).message || 'Firewall sunucusuna ulaşılamadı';
+    approvals = [];
+    decisions = [];
+    firewallError = describeFirewallError(err, fwUrl);
   }
-
-  let onChainVault: OnChainVaultState | null = null;
-  let onChainError: string | undefined;
 
   if (vaultMeta) {
     try {
@@ -158,6 +200,7 @@ export async function loadPanelState(deps: LoadPanelStateDeps = {}): Promise<Pan
 
   return {
     firewallOnline,
+    firewallUrl: firewallOrigin(fwUrl),
     ...(firewallError ? { firewallError } : {}),
     vaultMeta,
     onChainVault,
@@ -172,6 +215,28 @@ export async function loadPanelState(deps: LoadPanelStateDeps = {}): Promise<Pan
 export interface UpstreamResult {
   status: number;
   body: Record<string, unknown>;
+}
+
+/** POSTs to the firewall; a dead or hanging firewall becomes a clear 502, not "fetch failed". */
+async function postToFirewall(fetchFn: typeof fetch, fwUrl: string, path: string, payload: unknown): Promise<UpstreamResult> {
+  let res: Response;
+  try {
+    res = await fetchFn(`${fwUrl}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(FIREWALL_TIMEOUT_MS * 5), // approving builds a transaction (RPC call)
+    });
+  } catch (err) {
+    return { status: 502, body: { error: describeFirewallError(err, fwUrl) } };
+  }
+  let body: Record<string, unknown>;
+  try {
+    body = (await res.json()) as Record<string, unknown>;
+  } catch {
+    body = { error: `Firewall JSON olmayan yanıt verdi (HTTP ${res.status}).` };
+  }
+  return { status: res.status, body };
 }
 
 export async function forwardApprove(
@@ -192,13 +257,10 @@ export async function forwardApprove(
 
   const fwUrl = (opts.firewallUrl || firewallBaseUrl()).replace(/\/+$/, '');
   const fetchFn = opts.fetchImpl ?? fetch;
-  const res = await fetchFn(`${fwUrl}/approve/${encodeURIComponent(approvalId)}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ approved, ownerSignature: ownerSignature.trim() }),
+  return postToFirewall(fetchFn, fwUrl, `/approve/${encodeURIComponent(approvalId)}`, {
+    approved,
+    ownerSignature: ownerSignature.trim(),
   });
-  const body = (await res.json()) as Record<string, unknown>;
-  return { status: res.status, body };
 }
 
 export async function forwardUserInstruction(
@@ -219,11 +281,5 @@ export async function forwardUserInstruction(
 
   const fwUrl = (opts.firewallUrl || firewallBaseUrl()).replace(/\/+$/, '');
   const fetchFn = opts.fetchImpl ?? fetch;
-  const res = await fetchFn(`${fwUrl}/user-instruction`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text, issuedAt, ownerSignature: ownerSignature.trim() }),
-  });
-  const body = (await res.json()) as Record<string, unknown>;
-  return { status: res.status, body };
+  return postToFirewall(fetchFn, fwUrl, '/user-instruction', { text, issuedAt, ownerSignature: ownerSignature.trim() });
 }

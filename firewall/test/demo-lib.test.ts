@@ -1,6 +1,6 @@
 import { createServer, type RequestListener, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { assertPortsFree, isPortFree, planTopUp, waitForHealth } from '../scripts/demo-lib.js';
+import { assertPortsFree, checkPanel, isPortFree, parseDemoArgs, planTopUp, waitForHealth } from '../scripts/demo-lib.js';
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -75,5 +75,43 @@ describe('planTopUp (owner → agent hot wallet)', () => {
   });
   it('stops with a clear message if the owner cannot afford it', () => {
     expect(() => planTopUp(0n, SOL / 100n, (SOL * 7n) / 100n)).toThrow(/Sahip cüzdanında yeterli SOL yok/);
+  });
+});
+
+describe('demo options', () => {
+  it('defaults keep the old behaviour: terminal panel, servers stop at the end', () => {
+    expect(parseDemoArgs([])).toEqual({ panel: 'terminal', keepAlive: false });
+  });
+  it('accepts --panel web and --keep-alive', () => {
+    expect(parseDemoArgs(['--panel', 'web', '--keep-alive'])).toEqual({ panel: 'web', keepAlive: true });
+    expect(parseDemoArgs(['--panel=terminal'])).toEqual({ panel: 'terminal', keepAlive: false });
+  });
+  it('refuses unknown values and flags before anything starts', () => {
+    expect(() => parseDemoArgs(['--panel', 'browser'])).toThrow('--panel terminal|web');
+    expect(() => parseDemoArgs(['--keepalive'])).toThrow();
+  });
+});
+
+describe('checkPanel (--panel web)', () => {
+  const state = (firewallUrl: string | undefined): RequestListener => (_q, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ firewallOnline: false, ...(firewallUrl ? { firewallUrl } : {}) }));
+  };
+  it('passes when the panel reads the same firewall', async () => {
+    const port = await listen(state('http://127.0.0.1:8787'));
+    await expect(checkPanel(`http://127.0.0.1:${port}`, 'http://127.0.0.1:8787')).resolves.toBeUndefined();
+  });
+  it('fails with a start hint when the panel is down', async () => {
+    const port = await listen();
+    await new Promise((r) => servers.pop()!.close(r));
+    await expect(checkPanel(`http://127.0.0.1:${port}`, 'http://127.0.0.1:8787')).rejects.toThrow('cd app && npm run dev');
+  });
+  it('fails when the panel points at another firewall', async () => {
+    const port = await listen(state('http://127.0.0.1:9999'));
+    await expect(checkPanel(`http://127.0.0.1:${port}`, 'http://127.0.0.1:8787')).rejects.toThrow('FIREWALL_URL=http://127.0.0.1:8787');
+  });
+  it('fails when something else answers on the panel port', async () => {
+    const port = await listen(state(undefined));
+    await expect(checkPanel(`http://127.0.0.1:${port}`, 'http://127.0.0.1:8787')).rejects.toThrow('RootGate paneli gibi görünmüyor');
   });
 });

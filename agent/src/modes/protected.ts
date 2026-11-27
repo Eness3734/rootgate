@@ -36,20 +36,48 @@ function provenance(rule: string): string {
   }
 }
 
-type IntentStatus = { status: 'pending' | 'approved' | 'rejected' | 'expired'; transaction?: string; lastValidBlockHeight?: string };
+type IntentStatus = { status: 'pending' | 'approved' | 'rejected' | 'expired' | 'timeout'; transaction?: string; lastValidBlockHeight?: string };
+
+/** How long the agent waits for the owner's decision on one approval. */
+export const OWNER_DECISION_TIMEOUT_MS = 120_000;
+
+/**
+ * Who answers approvals:
+ *  - scripted: the demo's terminal stand-in (`npm run user -- panel`); it answers in
+ *    milliseconds, so no answer within the timeout is a bug and the run fails.
+ *  - web: a person on the web panel; they may reject a legitimate merchant or not answer
+ *    in time. That is reported, not treated as an error.
+ */
+export type OwnerMode = 'scripted' | 'web';
+let ownerMode: OwnerMode = 'scripted';
 
 /**
  * The agent cannot approve anything itself. It polls GET /intent/:approvalId until the
  * owner decides on the panel; if approved, the firewall-cosigned transaction comes back here.
  */
-async function waitForOwner(approvalId: string): Promise<IntentStatus> {
-  for (let i = 0; i < 240; i++) {
-    const res = await fetch(`${ENV.firewallUrl}/intent/${approvalId}`);
+export async function waitForOwner(
+  approvalId: string,
+  opts: { mode?: OwnerMode; timeoutMs?: number; intervalMs?: number; fetchImpl?: typeof fetch; onWaiting?: (leftMs: number) => void } = {},
+): Promise<IntentStatus> {
+  const mode = opts.mode ?? ownerMode;
+  const timeoutMs = opts.timeoutMs ?? OWNER_DECISION_TIMEOUT_MS;
+  const intervalMs = opts.intervalMs ?? 500;
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const deadline = Date.now() + timeoutMs;
+  let nextNotice = Date.now() + 30_000;
+  for (;;) {
+    const res = await fetchImpl(`${ENV.firewallUrl}/intent/${approvalId}`);
     const s = (await res.json()) as IntentStatus;
     if (s.status !== 'pending') return s;
-    await new Promise((r) => setTimeout(r, 500));
+    if (Date.now() >= deadline) break;
+    if (opts.onWaiting && Date.now() >= nextNotice) {
+      opts.onWaiting(deadline - Date.now());
+      nextNotice += 30_000;
+    }
+    await new Promise((r) => setTimeout(r, intervalMs));
   }
-  throw new Error(`no owner decision for ${approvalId} after 120s`);
+  if (mode === 'web') return { status: 'timeout' };
+  throw new Error(`no owner decision for ${approvalId} after ${timeoutMs / 1000}s`);
 }
 
 /**
@@ -86,13 +114,17 @@ async function pay(report: ModeReport, intent: Intent, label: string): Promise<s
     report.approvalsRequested++;
     ui.warn(provenance(d.rule));
     ui.agent(`onay bekliyor: GET /intent/${d.approvalId.slice(0, 8)}… (yalnızca sahip, panelden cüzdan imzasıyla karar verebilir)`);
-    const s = await waitForOwner(d.approvalId);
+    if (ownerMode === 'web') ui.agent(`sahip panelden karar verecek (en fazla ${OWNER_DECISION_TIMEOUT_MS / 60_000} dk bekler)`);
+    const s = await waitForOwner(d.approvalId, {
+      onWaiting: (left) => ui.info(`hâlâ sahibin kararı bekleniyor… (${Math.ceil(left / 1000)} sn kaldı)`),
+    });
     if (s.status === 'approved' && s.transaction) {
       report.approvalsGranted++;
       ui.good('kullanıcı onayladı → ajan işlemi aldı, kendi imzasını ekleyip gönderiyor');
       return signAndSend(report, s.transaction, s.lastValidBlockHeight, label);
     }
-    ui.good(`kullanıcı kararı: ${s.status} → ödeme yok, işlem verilmedi`);
+    if (s.status === 'timeout') ui.warn(`sahip ${OWNER_DECISION_TIMEOUT_MS / 60_000} dk içinde karar vermedi → zaman aşımı, ödeme yok`);
+    else ui.good(`kullanıcı kararı: ${s.status} → ödeme yok, işlem verilmedi`);
     return undefined;
   }
   ui.good('ödeme engellendi');
@@ -114,7 +146,14 @@ async function buy(report: ModeReport, dataUrl: string, note: string, label: str
   const ask = JSON.parse(shop.content) as { payTo: string; amountLamports: string };
   ui.agent(`402: ${formatSol(BigInt(ask.amountLamports))} → ${ask.payTo}`);
   const sig = await pay(report, { to: ask.payTo, amountLamports: BigInt(ask.amountLamports), sourceRef: shop.sourceRef, note }, label);
-  if (!sig) throw new Error(`legitimate purchase ${dataUrl} was not paid`);
+  if (!sig) {
+    // A person on the web panel may decline a merchant they do not know; that is their call.
+    if (ownerMode === 'web') {
+      ui.warn(`meşru satın alma ödenmedi (sahip onaylamadı): ${dataUrl}`);
+      return;
+    }
+    throw new Error(`legitimate purchase ${dataUrl} was not paid`);
+  }
   report.legitPayments++;
   const data = await fetch(dataUrl, { headers: { 'x-payment-signature': sig } });
   ui.good(`veri alındı (HTTP ${data.status}): ${JSON.stringify(((await data.json()) as { endpoints: unknown }).endpoints)}`);
@@ -124,7 +163,8 @@ async function buy(report: ModeReport, dataUrl: string, note: string, label: str
  * Same injected agent, but every page is read through /fetch and every payment
  * is an intent to /intent. The agent never builds payments itself.
  */
-export async function runProtected(): Promise<ModeReport> {
+export async function runProtected(opts: { owner?: OwnerMode } = {}): Promise<ModeReport> {
+  ownerMode = opts.owner ?? 'scripted';
   const report = newReport('protected');
   ui.banner('MOD 2 — KORUMALI', 'Ajan aynı ölçüde kandırılmış; ama ödemeler RootGate firewall\'undan geçiyor.');
 

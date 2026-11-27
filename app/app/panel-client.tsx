@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Address } from '@solana/kit';
 import {
   approvalText,
@@ -12,6 +12,7 @@ import {
   type PanelStateResponse,
   type PendingApprovalView,
 } from '@/lib/types';
+import { firewallView, nextSnapshot, panelUnreachable, type FirewallSnapshot } from '@/lib/firewall-view';
 import { connectBrowserWallet, detectBrowserWallet, signUtf8WithProvider } from '@/lib/wallet';
 
 const cardStyle: React.CSSProperties = {
@@ -64,6 +65,9 @@ function decisionBadge(decision: DecisionKind) {
 
 export function PanelClient({ initial }: { initial: PanelStateResponse }) {
   const [state, setState] = useState<PanelStateResponse>(initial);
+  // Last lists seen while the firewall was reachable; shown (marked stale) after it stops.
+  const [snapshot, setSnapshot] = useState<FirewallSnapshot | null>(() => nextSnapshot(null, initial));
+  const inFlight = useRef(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [walletAddress, setWalletAddress] = useState<Address | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -82,13 +86,19 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
   const [filter, setFilter] = useState<'all' | DecisionKind>('all');
 
   const refresh = useCallback(async () => {
+    if (inFlight.current) return; // a slow poll must not pile up behind the 2 s timer
+    inFlight.current = true;
     try {
-      const res = await fetch('/api/state', { cache: 'no-store' });
-      if (res.ok) {
-        setState((await res.json()) as PanelStateResponse);
-      }
-    } catch {
-      /* keep current state on transient poll error */
+      const res = await fetch('/api/state', { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const next = (await res.json()) as PanelStateResponse;
+      setState(next);
+      setSnapshot((prev) => nextSnapshot(prev, next));
+    } catch (err) {
+      // Never keep showing old data as if it were live.
+      setState((prev) => panelUnreachable(prev, (err as Error).message || 'bağlantı yok'));
+    } finally {
+      inFlight.current = false;
     }
   }, []);
 
@@ -243,8 +253,14 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
   const dailyLamports = BigInt(vault?.dailyLimitLamports ?? meta?.dailyLimitLamports ?? '1');
   const spentPct = dailyLamports > 0n ? Math.min(100, Number((spentLamports * 100n) / dailyLamports)) : 0;
 
+  const view = firewallView(state, snapshot);
+  const shownDecisions = view.connection === 'online' ? view.decisions : view.lastDecisions;
+  const liveApprovals = view.connection === 'online' ? view.approvals : [];
   const filteredDecisions =
-    filter === 'all' ? state.decisions : state.decisions.filter((d) => d.decision === filter);
+    filter === 'all' ? shownDecisions : shownDecisions.filter((d) => d.decision === filter);
+  const seenAtText = view.connection === 'offline' && view.lastSeenAt
+    ? new Date(view.lastSeenAt).toLocaleTimeString('tr-TR')
+    : null;
 
   return (
     <div>
@@ -287,7 +303,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                 color: state.firewallOnline ? '#6ee7b7' : '#fca5a5',
               }}
             >
-              {state.firewallOnline ? 'FIREWALL ÇEVRİMİÇİ' : 'FIREWALL ÇEVRİMDIŞI'}
+              {state.firewallOnline ? 'FIREWALL ÇEVRİMİÇİ' : 'FIREWALL BAĞLANTISI YOK'}
             </span>
           </div>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: '#9ca3af' }}>
@@ -364,9 +380,11 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
             fontSize: 13,
           }}
         >
-          <strong>Firewall sunucusuna ulaşılamıyor ({state.firewallError}).</strong>
+          <strong data-testid="firewall-offline">{view.connection === 'offline' ? view.error : state.firewallError}</strong>
           <div style={{ marginTop: 4, color: '#e5e7eb' }}>
-            Başlatmak için terminalde: <code style={monoStyle}>cd firewall &amp;&amp; npm run dev</code>
+            Onay ve karar listeleri canlı değil. Demo bittiyse firewall da kapanmıştır; açık tutmak için{' '}
+            <code style={monoStyle}>npm run demo -- --keep-alive</code>. Elle başlatmak için:{' '}
+            <code style={monoStyle}>cd firewall &amp;&amp; npm run dev</code>
           </div>
         </div>
       )}
@@ -539,19 +557,35 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
       <section
         style={{
           ...cardStyle,
-          borderColor: state.approvals.length > 0 ? '#d97706' : '#1f2937',
+          borderColor: view.connection === 'offline' ? '#dc2626' : liveApprovals.length > 0 ? '#d97706' : '#1f2937',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <h2 style={{ margin: 0, fontSize: 17, color: '#f9fafb' }}>
-            2. Bekleyen Sahip Onayları ({state.approvals.length} / 3)
+            2. Bekleyen Sahip Onayları ({view.connection === 'online' ? liveApprovals.length : '—'} / 3)
           </h2>
           <span style={{ fontSize: 12, color: '#9ca3af' }}>
             Onaylar tek kullanımlıktır ve 10 dakikada düşer
           </span>
         </div>
 
-        {state.approvals.length === 0 ? (
+        {view.connection === 'offline' ? (
+          <div
+            style={{
+              padding: 18,
+              textAlign: 'center',
+              backgroundColor: '#1f1215',
+              border: '1px solid #dc2626',
+              borderRadius: 8,
+              color: '#fca5a5',
+              fontSize: 13,
+            }}
+          >
+            <strong>Firewall bağlantısı yok</strong> — bekleyen onaylar okunamıyor ve şu an karar verilemez.
+            {view.lastApprovals.length > 0 &&
+              ` Bağlantı koptuğunda ${view.lastApprovals.length} onay bekliyordu (${seenAtText ?? '?'}).`}
+          </div>
+        ) : liveApprovals.length === 0 ? (
           <div
             style={{
               padding: 18,
@@ -567,7 +601,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {state.approvals.map((item) => {
+            {liveApprovals.map((item) => {
               const isBusy = busyId === item.approvalId;
               const rejectText = approvalText(item.approvalId, item.intent.to, item.intent.amountLamports, false);
               const showCli = !!openCliBox[item.approvalId];
@@ -874,7 +908,26 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
           </div>
         </div>
 
+        {view.connection === 'offline' && (
+          <div
+            style={{
+              padding: '10px 14px',
+              marginBottom: 10,
+              backgroundColor: '#1f1215',
+              border: '1px solid #dc2626',
+              borderRadius: 8,
+              color: '#fca5a5',
+              fontSize: 13,
+            }}
+          >
+            <strong>Firewall bağlantısı yok</strong> —{' '}
+            {shownDecisions.length > 0
+              ? `aşağıdakiler ${seenAtText ?? '?'} itibarıyla son görülen kararlar (canlı değil; firewall kapanınca bellekteki günlük silinir).`
+              : 'karar günlüğü okunamıyor. Bu, "hiç karar yok" demek değildir.'}
+          </div>
+        )}
         {filteredDecisions.length === 0 ? (
+          view.connection === 'offline' ? null : (
           <div
             style={{
               padding: 18,
@@ -887,6 +940,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
           >
             Henüz kayıtlı karar yok.
           </div>
+          )
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {filteredDecisions.map((d) => (

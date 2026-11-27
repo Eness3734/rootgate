@@ -204,7 +204,12 @@ talimata hep uyar). `npm run agent -- --mode unprotected|protected|bypass`.
   `panel --decide reject|approve --approve-domain <host>` = panel yerine onay kararı; kaynağı
   yalnızca tanıdığı domain olanları onaylar).
 - Tek komut: `cd firewall && npm run demo` (sunucuları başlatır, üç modu sırayla çalıştırır, özet
-  tablo ve devnet explorer linkleri). 3000 ya da 8787 doluysa hiçbir şey harcamadan açık bir mesajla
+  tablo ve devnet explorer linkleri). Seçenekler: `--panel web` (terminal yardımcısı yerine onaylara
+  web panelinden karar verilir; panel `PANEL_URL`'de, varsayılan `http://127.0.0.1:3001`, açık olmalı ve
+  aynı firewall'a bakmalı, bu SOL harcanmadan önce kontrol edilir; ajan `--owner web` ile her onay için
+  2 dk bekler, zaman aşımı ya da reddedilen meşru ödeme hata sayılmaz) ve `--keep-alive` (özetten sonra
+  firewall ve demo siteleri Ctrl+C'ye kadar açık kalır; kararlar firewall belleğinde olduğu için panel
+  ancak böyle göstermeye devam eder). Varsayılan: `--panel terminal`, sunucular sonda kapanır. 3000 ya da 8787 doluysa hiçbir şey harcamadan açık bir mesajla
   durur. Sunucu çıktıları `logs/` altına yazılır (gitignore'da). Sunucular bir `ROOTGATE_RUN_ID` ile
   başlatılır; demo, `/health` bu kimliği dönmeden devam etmez (eski bir sunucuya bağlanmaz).
   Ajana para yüklemeden önce sahip bakiyesi, sonra işlemin sonucu kontrol edilir. Her çalıştırma ~0,05 SOL'ü saldırgana kaptırır (sahip ajanın
