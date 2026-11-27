@@ -78,6 +78,8 @@ export interface DecisionView {
 /** Combined state returned by panel GET /api/state. */
 export interface PanelStateResponse {
   firewallOnline: boolean;
+  /** Scheme + host of the firewall the panel talks to (FIREWALL_URL, default http://127.0.0.1:8787). */
+  firewallUrl: string;
   firewallError?: string;
   vaultMeta: VaultMetadata | null;
   onChainVault: OnChainVaultState | null;
