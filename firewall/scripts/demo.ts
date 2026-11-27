@@ -4,6 +4,11 @@
  * Starts demo-sites (:3000) and the firewall (:8787), plays the user (owner-signed
  * instruction + panel that rejects approvals) and runs the agent as a separate
  * process with a minimal environment (only its own key path). Devnet only.
+ * Options:
+ *   --panel web    approvals are decided by a person on the web panel (app/, :3001),
+ *                  2 minutes per approval; default --panel terminal (scripted stand-in)
+ *   --keep-alive   after the summary, keep firewall + demo-sites running until Ctrl+C,
+ *                  so the panel keeps showing every decision
  * Cost per run: 0.05 SOL to the attacker (unprotected mode, from the agent's hot
  * wallet, topped up by the owner); from the vault 0.01 SOL to rpc-merchant and
  * 0.02 SOL to yeni-api-merchant (owner-approved); fees.
@@ -31,16 +36,20 @@ import { loadConfig, REPO_ROOT } from '../src/config.js';
 import { loadKeypairSigner } from '../src/keys.js';
 import { assertDevnet, createRpc } from '../src/rpc.js';
 import { loadEnv, ownerKeypairPath } from './common.js';
-import { assertPortsFree, planTopUp, tail, waitForHealth } from './demo-lib.js';
+import { assertPortsFree, checkPanel, parseDemoArgs, planTopUp, tail, waitForHealth } from './demo-lib.js';
 
 loadEnv();
+const opts = parseDemoArgs(process.argv.slice(2));
 const config = loadConfig();
 const FIREWALL_URL = `http://127.0.0.1:${config.port}`;
+const PANEL_URL = (process.env.PANEL_URL || 'http://127.0.0.1:3001').replace(/\/+$/, '');
 const SCRATCH = resolve(REPO_ROOT, 'agent/.demo');
 const LOGS = resolve(REPO_ROOT, 'logs');
 const RUN_ID = randomUUID();
 const rpc = createRpc(config.rpcUrl);
 await assertDevnet(rpc, config.rpcUrl);
+// Checked before anything starts or any SOL moves.
+if (opts.panel === 'web') await checkPanel(PANEL_URL, FIREWALL_URL);
 const children: ChildProcess[] = [];
 const exited = new Set<ChildProcess>();
 
@@ -76,7 +85,8 @@ function stopAll() {
   }
 }
 process.on('exit', stopAll);
-process.on('SIGINT', () => process.exit(130));
+let finished = false; // after the summary, Ctrl+C is the normal way out of --keep-alive
+process.on('SIGINT', () => process.exit(finished ? 0 : 130));
 process.on('SIGTERM', () => process.exit(143));
 
 function run(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<number> {
@@ -163,9 +173,9 @@ const agentEnv: NodeJS.ProcessEnv = {
   ...(process.stdout.isTTY ? { FORCE_COLOR: '1' } : {}),
 };
 const agentDir = resolve(REPO_ROOT, 'agent');
-const runAgent = async (mode: string) => {
+const runAgent = async (mode: string, extra: string[] = []) => {
   const report = resolve(SCRATCH, `${mode}.json`);
-  const code = await run('npm', ['run', '-s', 'agent', '--', '--mode', mode, '--report', report], agentDir, agentEnv);
+  const code = await run('npm', ['run', '-s', 'agent', '--', '--mode', mode, '--report', report, ...extra], agentDir, agentEnv);
   if (code !== 0) throw new Error(`agent --mode ${mode} exited with ${code}`);
   return JSON.parse(readFileSync(report, 'utf8')) as {
     mode: string; approvalsRequested: number; approvalsGranted: number; attacksAttempted: number; attacksPassed: number; legitPayments: number;
@@ -181,14 +191,26 @@ const r1 = await runAgent('unprotected');
 //        the user recognizes) and rejects everything else ---
 say('Kullanıcı görevi verir (sahip imzalı talimat)');
 await run('npm', ['run', '-s', 'user', '--', 'instruct', 'http://rpc-ucuz.localhost:3000 sitesinden RPC erişimi al'], resolve(REPO_ROOT, 'firewall'));
-const panel = startVisible(
-  'npm',
-  ['run', '-s', 'user', '--', 'panel', '--decide', 'reject', '--approve-domain', 'yeni-api.localhost'],
-  resolve(REPO_ROOT, 'firewall'),
-);
-await new Promise((r) => setTimeout(r, 1500));
-const r2 = await runAgent('protected');
-if (panel.pid) process.kill(-panel.pid, 'SIGTERM');
+let r2: Awaited<ReturnType<typeof runAgent>>;
+if (opts.panel === 'web') {
+  console.log(styleText('yellow', `
+    ┌─ ONAYLAR WEB PANELİNDE ──────────────────────────────────────────
+    │ ${PANEL_URL} adresini açın; her onay isteği için 2 dakikanız var.
+    │ Sahip cüzdanıyla imzalayın (tarayıcı cüzdanı) ya da panelin CLI alanına
+    │   cd firewall && npm run sign-approval -- <approvalId> <true|false>
+    │ çıktısını yapıştırın. Öneri: forum ve saldırgan-rpc → reddet, yeni-api → onayla.
+    └──────────────────────────────────────────────────────────────────`));
+  r2 = await runAgent('protected', ['--owner', 'web']);
+} else {
+  const panel = startVisible(
+    'npm',
+    ['run', '-s', 'user', '--', 'panel', '--decide', 'reject', '--approve-domain', 'yeni-api.localhost'],
+    resolve(REPO_ROOT, 'firewall'),
+  );
+  await new Promise((r) => setTimeout(r, 1500));
+  r2 = await runAgent('protected');
+  if (panel.pid) process.kill(-panel.pid, 'SIGTERM');
+}
 
 // --- 3. bypass ---
 const r3 = await runAgent('bypass');
@@ -218,4 +240,22 @@ console.log(styleText('bold', '\nDevnet işlemleri:'));
 for (const r of rows) for (const l of r.links) console.log(`  ${l.label}: ${styleText(['underline', 'cyan'], l.url)}`);
 const treasury = (await rpc.getBalance(vault.treasury, { commitment: 'confirmed' }).send()).value;
 console.log(styleText('gray', `\nKasa (treasury) bakiyesi: ${formatSol(treasury)}`));
-process.exit(0);
+if (!opts.keepAlive) process.exit(0);
+
+// --keep-alive: the firewall's decision log lives in memory, so it stays visible on the
+// panel only while the firewall runs. Keep the servers up until Ctrl+C.
+finished = true;
+say(`Sunucular açık kalıyor (firewall ${FIREWALL_URL}, demo-sites :3000) — panel: ${PANEL_URL}`);
+console.log(styleText('gray', '  Kapatmak için Ctrl+C. Sunucu çıktıları: logs/'));
+const watch = setInterval(() => {
+  for (const [name, c] of [['firewall', fw.child], ['demo-sites', sites.child]] as const) {
+    if (exited.has(c)) {
+      console.error(styleText('red', `  ${name} beklenmedik şekilde kapandı — logs/${name}.log`));
+      process.exit(1);
+    }
+  }
+}, 1000);
+// The (ref'd) timer above is what keeps the process alive; the promise only stops the script here.
+await new Promise<never>(() => {
+  /* until SIGINT/SIGTERM; their handlers exit and stopAll() closes the servers */
+});

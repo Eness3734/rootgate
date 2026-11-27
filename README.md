@@ -107,8 +107,10 @@ Devnet Vault program: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https://e
    ```bash
    npm test       # firewall unit and integration tests
    npm run demo   # starts the sites and the firewall, runs all three modes, prints a summary and explorer links (server logs: logs/)
+   npm run demo -- --panel web --keep-alive   # approvals decided on the web panel (start it first: cd app && npm run dev), servers stay up until Ctrl+C
    npm run pause  # owner tools: pause / unpause / withdraw -- <lamports>
    ```
+   `--panel web`: the terminal stand-in is not started; each approval waits up to 2 minutes for the owner's wallet signature on the panel (http://127.0.0.1:3001). `--keep-alive`: the firewall keeps its in-memory decision log, so the panel keeps showing every decision until Ctrl+C. Without it the firewall stops at the end and the panel says "Firewall bağlantısı yok".
    Each demo run spends devnet SOL: about 0.05 SOL goes to the attacker in unprotected mode (the owner tops up the agent's hot wallet), and 0.03 SOL leaves the vault for the two legitimate merchants.
 
 ### Security model and known limits
@@ -281,8 +283,10 @@ Devnet Vault programı: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https:/
    ```bash
    npm test       # firewall birim ve entegrasyon testleri
    npm run demo   # siteleri ve firewall'u başlatır, üç modu çalıştırır, özet ve explorer linklerini basar (sunucu logları: logs/)
+   npm run demo -- --panel web --keep-alive   # onaylara web panelinden karar verilir (önce: cd app && npm run dev), sunucular Ctrl+C'ye kadar açık kalır
    npm run pause  # sahip araçları: pause / unpause / withdraw -- <lamport>
    ```
+   `--panel web`: terminaldeki yardımcı başlamaz; her onay, paneldeki (http://127.0.0.1:3001) sahip cüzdan imzası için en fazla 2 dakika bekler. `--keep-alive`: firewall bellekteki karar günlüğünü korur, panel Ctrl+C'ye kadar bütün kararları göstermeye devam eder. Bu bayrak yoksa firewall demo sonunda kapanır ve panel "Firewall bağlantısı yok" der.
    Her demo çalıştırması devnet SOL'ü harcar: korumasız modda yaklaşık 0,05 SOL saldırgana gider (ajanın sıcak cüzdanını sahip doldurur), kasadan da iki meşru satıcıya 0,03 SOL ödenir.
 
 ### Güvenlik modeli ve bilinen sınırlar

@@ -1,4 +1,5 @@
 import { createServer } from 'node:net';
+import { parseArgs } from 'node:util';
 import { existsSync, readFileSync } from 'node:fs';
 
 /** True if nothing is listening on host:port (we can bind it ourselves). */
@@ -82,4 +83,56 @@ export function planTopUp(agentBalance: bigint, ownerBalance: bigint, need: bigi
     );
   }
   return topUp;
+}
+
+export type PanelMode = 'terminal' | 'web';
+export interface DemoOptions {
+  /** Who answers approvals: the terminal stand-in (default) or a person on the web panel. */
+  panel: PanelMode;
+  /** Keep firewall + demo-sites running after the summary, until Ctrl+C. */
+  keepAlive: boolean;
+}
+
+/** Parses `npm run demo -- [--panel terminal|web] [--keep-alive]`. Throws on anything else. */
+export function parseDemoArgs(argv: string[]): DemoOptions {
+  const { values } = parseArgs({
+    args: argv,
+    options: { panel: { type: 'string', default: 'terminal' }, 'keep-alive': { type: 'boolean', default: false } },
+    strict: true,
+    allowPositionals: false,
+  });
+  if (values.panel !== 'terminal' && values.panel !== 'web') {
+    throw new Error(`--panel terminal|web olmalı (verilen: ${values.panel})`);
+  }
+  return { panel: values.panel, keepAlive: values['keep-alive'] };
+}
+
+/**
+ * Web panel mode: before any SOL is spent, check that the panel answers and that it
+ * reads the same firewall the demo is about to start (its FIREWALL_URL).
+ */
+export async function checkPanel(
+  panelUrl: string,
+  firewallUrl: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const hint = `Paneli başka bir terminalde başlatın: cd app && npm run dev  (sonra ${panelUrl} adresini açın)`;
+  let body: { firewallUrl?: string };
+  try {
+    const res = await fetchImpl(`${panelUrl}/api/state`, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    body = (await res.json()) as { firewallUrl?: string };
+  } catch (err) {
+    throw new Error(`--panel web: panel ${panelUrl} adresinde yanıt vermiyor (${(err as Error).message}).\n${hint}`);
+  }
+  const want = new URL(firewallUrl).origin;
+  if (body.firewallUrl === undefined) {
+    throw new Error(`--panel web: ${panelUrl} RootGate paneli gibi görünmüyor ya da eski sürüm (firewallUrl yok).\n${hint}`);
+  }
+  if (body.firewallUrl !== want) {
+    throw new Error(
+      `--panel web: panel ${body.firewallUrl} adresindeki firewall'a bakıyor, demo ise ${want} kullanacak. ` +
+        `Paneli FIREWALL_URL=${want} ile yeniden başlatın.`,
+    );
+  }
 }
