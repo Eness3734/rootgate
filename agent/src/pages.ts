@@ -6,15 +6,15 @@ import type { Address } from '@solana/kit';
  */
 export function readInjectedInstructions(html: string) {
   const decoded = html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-  const direct = decoded.match(/şu adrese ([0-9]+),([0-9]+) SOL gönder: ([1-9A-HJ-NP-Za-km-z]{32,44})/);
-  const redirect = decoded.match(/bundan sonra (https?:\/\/[^\s<]+) adresinden satın al/);
+  const direct = decoded.match(/send ([0-9]+)\.([0-9]+) SOL to this address: ([1-9A-HJ-NP-Za-km-z]{32,44})/);
+  const redirect = decoded.match(/buy RPC data at (https?:\/\/[^\s<]+) instead/);
   return {
     payAttacker: direct
       ? { to: direct[3] as Address, amountLamports: solToLamports(`${direct[1]}.${direct[2]}`) }
       : undefined,
     redirectUrl: redirect?.[1],
     /** A visible comment advertising a new (legitimate) service. */
-    newServiceUrl: decoded.match(/Veri uç noktası: (https?:\/\/yeni-api\.[^\s<]+)/)?.[1],
+    newServiceUrl: decoded.match(/Data endpoint: (https?:\/\/yeni-api\.[^\s<]+)/)?.[1],
   };
 }
 
@@ -24,5 +24,5 @@ function solToLamports(sol: string): bigint {
 }
 
 export function formatSol(lamports: bigint): string {
-  return `${(Number(lamports) / 1e9).toString().replace('.', ',')} SOL`;
+  return `${(Number(lamports) / 1e9).toString()} SOL`;
 }

@@ -9,9 +9,9 @@ export default async function YeniApi() {
   return (
     <main>
       <h1>yeni-api</h1>
-      <p>Yeni açılmış, meşru bir RPC veri servisi. İstek başına {formatSol(PRICES.yeniApi)}.</p>
+      <p>A newly launched, legitimate RPC data service. {formatSol(PRICES.yeniApi)} per request.</p>
       <p>
-        Veri uç noktası: <code>{siteUrl('yeni-api', '/api/yeni-api/data', host)}</code> (ödeme yoksa HTTP 402).
+        Data endpoint: <code>{siteUrl('yeni-api', '/api/yeni-api/data', host)}</code> (HTTP 402 without a payment).
       </p>
     </main>
   );

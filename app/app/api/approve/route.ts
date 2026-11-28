@@ -9,6 +9,6 @@ export async function POST(request: Request) {
     const { status, body } = await forwardApprove(payload);
     return NextResponse.json(body, { status });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message || 'Onay iletilemedi' }, { status: 502 });
+    return NextResponse.json({ error: (err as Error).message || 'Could not forward the approval' }, { status: 502 });
   }
 }

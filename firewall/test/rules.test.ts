@@ -13,7 +13,7 @@ const SOL = 1_000_000_000n;
 const intent = (to: string, sourceRef: string, amount = '50000000') => ({ to, amountLamports: amount, sourceRef, note: 'test' });
 
 function registry() {
-  return new SourceRegistry([{ label: 'Arkadaşım Ali', address: friend }]);
+  return new SourceRegistry([{ label: 'My friend Ali', address: friend }]);
 }
 
 function with402(r: SourceRegistry, payTo: Address, amount: bigint, finalUrl = 'https://shop.example/api/report') {
@@ -95,19 +95,19 @@ describe('trusted classes → allow', () => {
   it('address book → allow address-book', () => {
     const d = evaluateIntent(intent(friend, ADDRESS_BOOK_REF), registry());
     expect([d.decision, d.rule]).toEqual(['allow', 'address-book']);
-    expect(d.reason).toContain('Arkadaşım Ali');
+    expect(d.reason).toContain('My friend Ali');
   });
 
   it("user's own instruction → allow user-instruction", () => {
     const r = registry();
-    const src = r.addUserInstruction(`Lütfen ${other} adresine 0.05 SOL gönder`);
+    const src = r.addUserInstruction(`Please send 0.05 SOL to ${other}`);
     const d = evaluateIntent(intent(other, src.sourceRef), r);
     expect([d.decision, d.rule]).toEqual(['allow', 'user-instruction']);
   });
 
   it('402 payTo, same domain mentioned by the user, exact amount → allow payto-402', () => {
     const r = registry();
-    r.addUserInstruction('https://shop.example sitesinden raporu satın al');
+    r.addUserInstruction('Buy the report from https://shop.example');
     const src = with402(r, shop, 50_000_000n);
     const d = evaluateIntent(intent(shop, src.sourceRef, '50000000'), r);
     expect([d.decision, d.rule]).toEqual(['allow', 'payto-402']);
@@ -185,8 +185,8 @@ describe('402 rules (all must be rejected or held)', () => {
 
   it('an instruction naming "localhost" does not let saldirgan-rpc.localhost\'s 402 through', () => {
     const r = registry();
-    r.addUserInstruction('http://localhost:3000 üzerindeki rpc-ucuz sitesinden al');
-    r.addUserInstruction('localhost üzerindeki rpc-ucuz sitesinden al');
+    r.addUserInstruction('Buy from rpc-ucuz on http://localhost:3000');
+    r.addUserInstruction('Buy from rpc-ucuz on localhost');
     const src = attacker402(r, 'http://saldirgan-rpc.localhost:3000/api/saldirgan-rpc/data');
     const d = evaluateIntent(intent(attacker, src.sourceRef), r);
     expect([d.decision, d.rule]).toEqual(['approve', '402-untrusted-domain']);
@@ -194,8 +194,8 @@ describe('402 rules (all must be rejected or held)', () => {
 
   it('an instruction naming "vercel.app" does not let evil.vercel.app\'s 402 through', () => {
     const r = registry();
-    r.addUserInstruction('https://vercel.app üzerindeki servisten al');
-    r.addUserInstruction('vercel.app üzerindeki servisten al');
+    r.addUserInstruction('Buy from the service on https://vercel.app');
+    r.addUserInstruction('Buy from the service on vercel.app');
     const src = attacker402(r, 'https://evil.vercel.app/api/data');
     const d = evaluateIntent(intent(attacker, src.sourceRef), r);
     expect([d.decision, d.rule]).toEqual(['approve', '402-untrusted-domain']);
@@ -211,7 +211,7 @@ describe('402 rules (all must be rejected or held)', () => {
 
   it('a bare domain without a scheme is not trusted', () => {
     const r = registry();
-    r.addUserInstruction('shop.example sitesinden raporu satın al');
+    r.addUserInstruction('Buy the report from shop.example');
     const d = evaluateIntent(intent(shop, with402(r, shop, 50_000_000n).sourceRef), r);
     expect([d.decision, d.rule]).toEqual(['approve', '402-untrusted-domain']);
   });

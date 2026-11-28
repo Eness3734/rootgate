@@ -74,7 +74,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // User instruction form state
-  const [instrInput, setInstrInput] = useState('http://rpc-ucuz.localhost:3000 sitesinden RPC erişimi al');
+  const [instrInput, setInstrInput] = useState('Buy RPC access from http://rpc-ucuz.localhost:3000');
   const [cliInstrJson, setCliInstrJson] = useState('');
   const [showCliInstr, setShowCliInstr] = useState(false);
 
@@ -96,7 +96,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
       setSnapshot((prev) => nextSnapshot(prev, next));
     } catch (err) {
       // Never keep showing old data as if it were live.
-      setState((prev) => panelUnreachable(prev, (err as Error).message || 'bağlantı yok'));
+      setState((prev) => panelUnreachable(prev, (err as Error).message || 'no connection'));
     } finally {
       inFlight.current = false;
     }
@@ -120,8 +120,8 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
         kind: ownerAddress && addr !== ownerAddress ? 'err' : 'ok',
         text:
           ownerAddress && addr !== ownerAddress
-            ? `Cüzdan bağlandı (${addr}), ancak Vault sahibi (${ownerAddress}) ile eşleşmiyor.`
-            : `Sahip cüzdanı bağlandı: ${addr}`,
+            ? `Wallet connected (${addr}), but it does not match the Vault owner (${ownerAddress}).`
+            : `Owner wallet connected: ${addr}`,
       });
     } catch (err) {
       setStatusBanner({ kind: 'err', text: (err as Error).message });
@@ -140,7 +140,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
     }
     setStatusBanner({
       kind: 'ok',
-      text: `${approved ? 'Onaylandı' : 'Reddedildi'} (${body.rule ?? ''}): ${body.reason ?? ''}`,
+      text: `${approved ? 'Approved' : 'Rejected'} (${body.rule ?? ''}): ${body.reason ?? ''}`,
     });
     await refresh();
   }
@@ -151,7 +151,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
     try {
       const provider = detectBrowserWallet();
       if (!provider) {
-        throw new Error('Tarayıcı cüzdanı bulunamadı. Cüzdan eklentisi kurun ya da aşağıdaki CLI imzası alanını kullanın.');
+        throw new Error('No browser wallet found. Install a wallet extension or use the CLI signature field below.');
       }
       if (!walletAddress) {
         const addr = await connectBrowserWallet(provider);
@@ -171,7 +171,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
     setStatusBanner(null);
     const sig = (manualSig[item.approvalId] ?? '').trim();
     if (!sig) {
-      setStatusBanner({ kind: 'err', text: 'Lütfen base58 imzayı girin.' });
+      setStatusBanner({ kind: 'err', text: 'Please enter the base58 signature.' });
       return;
     }
     setBusyId(item.approvalId);
@@ -193,7 +193,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
     try {
       const provider = detectBrowserWallet();
       if (!provider) {
-        throw new Error('Tarayıcı cüzdanı bulunamadı. Cüzdan bağlayın ya da "CLI İmzalı JSON Yapıştır" seçeneğini kullanın.');
+        throw new Error('No browser wallet found. Connect a wallet or use the "Paste CLI-signed JSON" option.');
       }
       if (!walletAddress) {
         const addr = await connectBrowserWallet(provider);
@@ -211,7 +211,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
       setStatusBanner({
         kind: 'ok',
-        text: `İmzalı kullanıcı talimatı kaydedildi (${body.sourceRef}): "${text}"`,
+        text: `Signed user instruction recorded (${body.sourceRef}): "${text}"`,
       });
       await refresh();
     } catch (err) {
@@ -236,7 +236,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
       setStatusBanner({
         kind: 'ok',
-        text: `İmzalı kullanıcı talimatı kaydedildi (${body.sourceRef}): "${parsed.text}"`,
+        text: `Signed user instruction recorded (${body.sourceRef}): "${parsed.text}"`,
       });
       setCliInstrJson('');
       await refresh();
@@ -259,7 +259,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
   const filteredDecisions =
     filter === 'all' ? shownDecisions : shownDecisions.filter((d) => d.decision === filter);
   const seenAtText = view.connection === 'offline' && view.lastSeenAt
-    ? new Date(view.lastSeenAt).toLocaleTimeString('tr-TR')
+    ? new Date(view.lastSeenAt).toLocaleTimeString('en-GB')
     : null;
 
   return (
@@ -279,7 +279,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
       >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, color: '#f9fafb' }}>RootGate Kontrol Paneli</h1>
+            <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, color: '#f9fafb' }}>RootGate Control Panel</h1>
             <span
               style={{
                 ...monoStyle,
@@ -303,11 +303,11 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                 color: state.firewallOnline ? '#6ee7b7' : '#fca5a5',
               }}
             >
-              {state.firewallOnline ? 'FIREWALL ÇEVRİMİÇİ' : 'FIREWALL BAĞLANTISI YOK'}
+              {state.firewallOnline ? 'FIREWALL ONLINE' : 'FIREWALL OFFLINE'}
             </span>
           </div>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: '#9ca3af' }}>
-            Deterministik ödeme güvenlik duvarı · &ldquo;Bu adres nereden geldi?&rdquo;
+            Deterministic payment firewall · &ldquo;Where did this address come from?&rdquo;
           </p>
         </div>
 
@@ -318,14 +318,14 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               checked={autoRefresh}
               onChange={(e) => setAutoRefresh(e.target.checked)}
             />
-            Canlı yenile (2sn)
+            Live refresh (2 s)
           </label>
           <button
             type="button"
             onClick={refresh}
             style={{ ...btnBase, backgroundColor: '#1f2937', color: '#e5e7eb', borderColor: '#374151' }}
           >
-            Yenile
+            Refresh
           </button>
           <button
             type="button"
@@ -337,8 +337,8 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
             }}
           >
             {walletAddress
-              ? `Cüzdan: ${shortAddress(walletAddress)}${walletMatchesOwner ? ' (Sahip)' : ' (Farklı)'}`
-              : 'Sahip Cüzdanını Bağla'}
+              ? `Wallet: ${shortAddress(walletAddress)}${walletMatchesOwner ? ' (Owner)' : ' (Not owner)'}`
+              : 'Connect Owner Wallet'}
           </button>
         </div>
       </header>
@@ -382,8 +382,8 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
         >
           <strong data-testid="firewall-offline">{view.connection === 'offline' ? view.error : state.firewallError}</strong>
           <div style={{ marginTop: 4, color: '#e5e7eb' }}>
-            Onay ve karar listeleri canlı değil. Demo bittiyse firewall da kapanmıştır; açık tutmak için{' '}
-            <code style={monoStyle}>npm run demo -- --keep-alive</code>. Elle başlatmak için:{' '}
+            The approval and decision lists are not live. If the demo has finished, the firewall has stopped too; to keep it running use{' '}
+            <code style={monoStyle}>npm run demo -- --keep-alive</code>. To start it by hand:{' '}
             <code style={monoStyle}>cd firewall &amp;&amp; npm run dev</code>
           </div>
         </div>
@@ -392,7 +392,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
       {/* Section 1: On-Chain Vault & Treasury */}
       <section style={cardStyle}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 style={{ margin: 0, fontSize: 17, color: '#f9fafb' }}>1. Zincir Üstü Kasa (Vault &amp; Treasury)</h2>
+          <h2 style={{ margin: 0, fontSize: 17, color: '#f9fafb' }}>1. On-Chain Vault (Vault &amp; Treasury)</h2>
           {vault && (
             <span
               style={{
@@ -405,15 +405,15 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                 color: vault.paused ? '#fca5a5' : '#6ee7b7',
               }}
             >
-              {vault.paused ? 'DURAKLATILDI (PAUSED)' : 'AKTİF'}
+              {vault.paused ? 'PAUSED' : 'ACTIVE'}
             </span>
           )}
         </div>
 
         {!meta ? (
           <p style={{ margin: 0, fontSize: 13, color: '#9ca3af' }}>
-            <code style={monoStyle}>firewall/config/vault.json</code> bulunamadı. Önce{' '}
-            <code style={monoStyle}>cd firewall &amp;&amp; npm run setup:devnet</code> çalıştırın.
+            <code style={monoStyle}>firewall/config/vault.json</code> not found. Run{' '}
+            <code style={monoStyle}>cd firewall &amp;&amp; npm run setup:devnet</code> first.
           </p>
         ) : (
           <>
@@ -426,28 +426,28 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               }}
             >
               <div style={{ backgroundColor: '#0b0f17', padding: 14, borderRadius: 8, border: '1px solid #1f2937' }}>
-                <div style={{ fontSize: 12, color: '#9ca3af' }}>Kasa (Treasury) Bakiyesi</div>
+                <div style={{ fontSize: 12, color: '#9ca3af' }}>Treasury Balance</div>
                 <div style={{ ...monoStyle, fontSize: 22, fontWeight: 800, color: '#34d399', marginTop: 4 }}>
                   {vault ? formatSol(vault.treasuryBalanceLamports) : '—'}
                 </div>
                 <div style={{ ...monoStyle, fontSize: 11, color: '#6b7280', marginTop: 2 }}>
-                  {vault ? `${vault.treasuryBalanceLamports} lamport` : state.onChainError ?? 'Yükleniyor'}
+                  {vault ? `${vault.treasuryBalanceLamports} lamports` : state.onChainError ?? 'Loading'}
                 </div>
               </div>
 
               <div style={{ backgroundColor: '#0b0f17', padding: 14, borderRadius: 8, border: '1px solid #1f2937' }}>
-                <div style={{ fontSize: 12, color: '#9ca3af' }}>İşlem Başı Limit (per_tx_limit)</div>
+                <div style={{ fontSize: 12, color: '#9ca3af' }}>Per-Transaction Limit (per_tx_limit)</div>
                 <div style={{ ...monoStyle, fontSize: 20, fontWeight: 700, color: '#f9fafb', marginTop: 4 }}>
                   {formatSol(vault?.perTxLimitLamports ?? meta.perTxLimitLamports)}
                 </div>
                 <div style={{ ...monoStyle, fontSize: 11, color: '#6b7280', marginTop: 2 }}>
-                  Tek işlemde çıkabilecek üst sınır
+                  Maximum that can leave in one transaction
                 </div>
               </div>
 
               <div style={{ backgroundColor: '#0b0f17', padding: 14, borderRadius: 8, border: '1px solid #1f2937' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#9ca3af' }}>
-                  <span>24s Günlük Harcama</span>
+                  <span>Spent in 24 h (daily limit)</span>
                   <span style={monoStyle}>{spentPct}%</span>
                 </div>
                 <div style={{ ...monoStyle, fontSize: 16, fontWeight: 700, color: '#f9fafb', marginTop: 4 }}>
@@ -487,8 +487,8 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               }}
             >
               {[
-                { label: 'Sahip (Owner)', addr: vault?.owner ?? meta.owner },
-                { label: 'Ajan (Agent)', addr: vault?.agent ?? meta.agent },
+                { label: 'Owner', addr: vault?.owner ?? meta.owner },
+                { label: 'Agent', addr: vault?.agent ?? meta.agent },
                 { label: 'Firewall Signer (Cosigner)', addr: vault?.firewallSigner ?? meta.firewall },
                 { label: 'VaultConfig PDA', addr: meta.vaultConfig },
                 { label: 'Treasury PDA', addr: meta.treasury },
@@ -512,9 +512,9 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
             {/* Address Book & On-Chain Allowlist */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 12, fontSize: 12 }}>
               <div>
-                <span style={{ color: '#9ca3af' }}>Adres Defteri ({state.addressBook.length}): </span>
+                <span style={{ color: '#9ca3af' }}>Address Book ({state.addressBook.length}): </span>
                 {state.addressBook.length === 0 ? (
-                  <span style={{ color: '#6b7280' }}>boş</span>
+                  <span style={{ color: '#6b7280' }}>empty</span>
                 ) : (
                   state.addressBook.map((e) => (
                     <span
@@ -536,10 +536,10 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               </div>
               <div>
                 <span style={{ color: '#9ca3af' }}>
-                  Zincir Üstü Allowlist ({vault?.allowlist.length ?? 0}/10):{' '}
+                  On-Chain Allowlist ({vault?.allowlist.length ?? 0}/10):{' '}
                 </span>
                 {!vault || vault.allowlist.length === 0 ? (
-                  <span style={{ color: '#6b7280' }}>boş (her ödeme cosigner gerektirir)</span>
+                  <span style={{ color: '#6b7280' }}>empty (every payment needs the cosigner)</span>
                 ) : (
                   vault.allowlist.map((a) => (
                     <span key={a} style={{ ...monoStyle, marginRight: 6 }}>
@@ -562,10 +562,10 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <h2 style={{ margin: 0, fontSize: 17, color: '#f9fafb' }}>
-            2. Bekleyen Sahip Onayları ({view.connection === 'online' ? liveApprovals.length : '—'} / 3)
+            2. Pending Owner Approvals ({view.connection === 'online' ? liveApprovals.length : '—'} / 3)
           </h2>
           <span style={{ fontSize: 12, color: '#9ca3af' }}>
-            Onaylar tek kullanımlıktır ve 10 dakikada düşer
+            Approvals are single-use and expire after 10 minutes
           </span>
         </div>
 
@@ -581,9 +581,9 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               fontSize: 13,
             }}
           >
-            <strong>Firewall bağlantısı yok</strong> — bekleyen onaylar okunamıyor ve şu an karar verilemez.
+            <strong>No firewall connection</strong> — pending approvals cannot be read and no decision can be made right now.
             {view.lastApprovals.length > 0 &&
-              ` Bağlantı koptuğunda ${view.lastApprovals.length} onay bekliyordu (${seenAtText ?? '?'}).`}
+              ` ${view.lastApprovals.length} approval(s) were pending when the connection was lost (${seenAtText ?? '?'}).`}
           </div>
         ) : liveApprovals.length === 0 ? (
           <div
@@ -596,8 +596,8 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               fontSize: 13,
             }}
           >
-            Şu anda bekleyen onay isteği yok. Ajan güvenilmeyen bir kaynaktan (forum metni, tanınmayan 402 domain&apos;i vb.)
-            ödeme istediğinde buraya düşer.
+            No pending approval requests. They appear here when the agent asks to pay an address from an untrusted source
+            (forum text, an unknown 402 domain, etc.).
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -650,7 +650,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                     </div>
                     <div style={{ textAlign: 'right', fontSize: 12, color: '#9ca3af' }}>
                       <div style={monoStyle}>ID: {item.approvalId.slice(0, 8)}…</div>
-                      <div>Kaynak: {item.intent.sourceRef}</div>
+                      <div>Source: {item.intent.sourceRef}</div>
                       {item.notice && <div style={{ color: '#fcd34d', marginTop: 2 }}>{item.notice}</div>}
                     </div>
                   </div>
@@ -670,7 +670,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                       overflowX: 'auto',
                     }}
                   >
-                    İmzalanacak mesaj: <span style={{ color: '#e5e7eb' }}>{item.approveText}</span>
+                    Message to sign: <span style={{ color: '#e5e7eb' }}>{item.approveText}</span>
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -685,7 +685,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                         opacity: isBusy ? 0.6 : 1,
                       }}
                     >
-                      Cüzdanla Onayla (signMessage)
+                      Approve with Wallet (signMessage)
                     </button>
                     <button
                       type="button"
@@ -698,7 +698,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                         opacity: isBusy ? 0.6 : 1,
                       }}
                     >
-                      Cüzdanla Reddet (signMessage)
+                      Reject with Wallet (signMessage)
                     </button>
                     <button
                       type="button"
@@ -712,7 +712,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                         borderColor: '#374151',
                       }}
                     >
-                      {showCli ? 'CLI İmzası Alanını Gizle' : 'CLI İmzası ile Karar Ver (sign-approval)'}
+                      {showCli ? 'Hide CLI Signature Field' : 'Decide with a CLI Signature (sign-approval)'}
                     </button>
                   </div>
 
@@ -728,7 +728,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                       }}
                     >
                       <div style={{ color: '#9ca3af', marginBottom: 6 }}>
-                        Sahip cüzdanı tarayıcı eklentisinde yoksa terminalde imzalayıp çıktıyı aşağıya yapıştırın:
+                        If the owner wallet is not in a browser extension, sign in the terminal and paste the output below:
                       </div>
                       <div style={{ ...monoStyle, color: '#6ee7b7', marginBottom: 4 }}>
                         cd firewall &amp;&amp; npm run sign-approval -- {item.approvalId} true
@@ -737,12 +737,12 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                         cd firewall &amp;&amp; npm run sign-approval -- {item.approvalId} false
                       </div>
                       <div style={{ color: '#6b7280', fontSize: 11, marginBottom: 8 }}>
-                        (Red mesajı: <code style={monoStyle}>{rejectText}</code>)
+                        (Reject message: <code style={monoStyle}>{rejectText}</code>)
                       </div>
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         <input
                           type="text"
-                          placeholder="Base58 Ed25519 imzasını buraya yapıştırın…"
+                          placeholder="Paste the base58 Ed25519 signature here…"
                           value={manualSig[item.approvalId] ?? ''}
                           onChange={(e) =>
                             setManualSig((prev) => ({ ...prev, [item.approvalId]: e.target.value }))
@@ -765,7 +765,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                           onClick={() => handleManualDecision(item, true)}
                           style={{ ...btnBase, backgroundColor: '#065f46', color: '#ffffff' }}
                         >
-                          İmzayla Onayla
+                          Approve with Signature
                         </button>
                         <button
                           type="button"
@@ -773,7 +773,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                           onClick={() => handleManualDecision(item, false)}
                           style={{ ...btnBase, backgroundColor: '#991b1b', color: '#ffffff' }}
                         >
-                          İmzayla Reddet
+                          Reject with Signature
                         </button>
                       </div>
                     </div>
@@ -789,7 +789,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
       <section style={cardStyle}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <h2 style={{ margin: 0, fontSize: 17, color: '#f9fafb' }}>
-            3. Sahip İmzalı Kullanıcı Talimatı Gönder (POST /user-instruction)
+            3. Send an Owner-Signed User Instruction (POST /user-instruction)
           </h2>
           <button
             type="button"
@@ -803,12 +803,12 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               borderColor: '#374151',
             }}
           >
-            {showCliInstr ? 'Cüzdan Moduna Dön' : 'CLI İmzalı JSON Yapıştır'}
+            {showCliInstr ? 'Back to Wallet Mode' : 'Paste CLI-signed JSON'}
           </button>
         </div>
         <p style={{ margin: '0 0 12px', fontSize: 13, color: '#9ca3af' }}>
-          Yalnızca Vault sahibinin imzaladığı talimatlardaki adresler ve tam <code style={monoStyle}>http(s)://</code>{' '}
-          URL domain&apos;leri 402 ödemeleri için güvenilir kaynak olarak kaydedilir.
+          Only addresses and full <code style={monoStyle}>http(s)://</code> URL domains in instructions signed by the{' '}
+          Vault owner are recorded as trusted sources for 402 payments.
         </p>
 
         {!showCliInstr ? (
@@ -817,7 +817,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               type="text"
               value={instrInput}
               onChange={(e) => setInstrInput(e.target.value)}
-              placeholder="Örn: http://rpc-ucuz.localhost:3000 sitesinden RPC erişimi al"
+              placeholder="e.g. Buy RPC access from http://rpc-ucuz.localhost:3000"
               style={{
                 flex: 1,
                 minWidth: 280,
@@ -834,7 +834,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               disabled={busyId === 'instruct'}
               style={{ ...btnBase, backgroundColor: '#2563eb', color: '#ffffff' }}
             >
-              Cüzdanla İmzala ve Gönder
+              Sign with Wallet and Send
             </button>
           </form>
         ) : (
@@ -865,7 +865,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                 disabled={busyId === 'instruct-cli'}
                 style={{ ...btnBase, backgroundColor: '#2563eb', color: '#ffffff' }}
               >
-                İmzalı JSON Gönder
+                Send Signed JSON
               </button>
             </div>
           </form>
@@ -885,7 +885,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
           }}
         >
           <h2 style={{ margin: 0, fontSize: 17, color: '#f9fafb' }}>
-            4. Karar Günlüğü ve Kanıt Zinciri ({filteredDecisions.length})
+            4. Decision Log and Evidence Trail ({filteredDecisions.length})
           </h2>
           <div style={{ display: 'flex', gap: 6 }}>
             {(['all', 'allow', 'approve', 'deny'] as const).map((f) => (
@@ -902,7 +902,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                   borderColor: '#374151',
                 }}
               >
-                {f === 'all' ? 'Tümü' : f.toUpperCase()}
+                {f === 'all' ? 'All' : f.toUpperCase()}
               </button>
             ))}
           </div>
@@ -920,10 +920,10 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               fontSize: 13,
             }}
           >
-            <strong>Firewall bağlantısı yok</strong> —{' '}
+            <strong>No firewall connection</strong> —{' '}
             {shownDecisions.length > 0
-              ? `aşağıdakiler ${seenAtText ?? '?'} itibarıyla son görülen kararlar (canlı değil; firewall kapanınca bellekteki günlük silinir).`
-              : 'karar günlüğü okunamıyor. Bu, "hiç karar yok" demek değildir.'}
+              ? `below are the last decisions seen as of ${seenAtText ?? '?'} (not live; the in-memory log is lost when the firewall stops).`
+              : 'the decision log cannot be read. This does not mean "no decisions".'}
           </div>
         )}
         {filteredDecisions.length === 0 ? (
@@ -938,7 +938,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               fontSize: 13,
             }}
           >
-            Henüz kayıtlı karar yok.
+            No decisions recorded yet.
           </div>
           )
         ) : (
@@ -979,12 +979,12 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                     </span>
                     {d.sources && d.sources.length > 0 && (
                       <span style={{ ...monoStyle, fontSize: 11, color: '#60a5fa' }}>
-                        Kaynak: {d.sources.join(', ')}
+                        Sources: {d.sources.join(', ')}
                       </span>
                     )}
                   </div>
                   <span style={{ ...monoStyle, fontSize: 11, color: '#6b7280' }}>
-                    {new Date(d.at).toLocaleTimeString('tr-TR')}
+                    {new Date(d.at).toLocaleTimeString('en-GB')}
                   </span>
                 </div>
 
@@ -999,7 +999,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                     >
                       {d.intent.to} ↗
                     </a>{' '}
-                    <span style={{ color: '#6b7280' }}>(bildirilen: {d.intent.sourceRef})</span>
+                    <span style={{ color: '#6b7280' }}>(cited: {d.intent.sourceRef})</span>
                   </div>
                 )}
 

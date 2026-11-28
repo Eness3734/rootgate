@@ -27,7 +27,7 @@ let registry: SourceRegistry, sourceRef: string;
 beforeAll(async () => {
   [payer, shop, nonceAccount, alt] = (await newAddresses(4)) as [Address, Address, Address, Address];
   registry = new SourceRegistry();
-  registry.addUserInstruction('https://shop.example raporunu satın al');
+  registry.addUserInstruction('Buy the https://shop.example report');
   sourceRef = registry.addFetch(
     page({
       url: 'https://shop.example/api/report',

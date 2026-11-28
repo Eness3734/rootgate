@@ -65,7 +65,7 @@ console.log(`merchant ${merchant.address} (test-merchant)`);
 // The address book holds only addresses whose keys we control.
 writeFileSync(
   resolve(REPO_ROOT, 'firewall/config/address-book.json'),
-  JSON.stringify([{ label: 'Test satıcı (test-merchant)', address: merchant.address }], null, 2) + '\n',
+  JSON.stringify([{ label: 'Test merchant (test-merchant)', address: merchant.address }], null, 2) + '\n',
 );
 console.log('wrote firewall/config/address-book.json');
 

@@ -54,7 +54,7 @@ beforeEach(async () => {
     }),
   };
   app = buildServer({
-    registry: new SourceRegistry([{ label: 'Arkadaşım', address: friend }]),
+    registry: new SourceRegistry([{ label: 'My friend', address: friend }]),
     fetchPage: async (url) => {
       const p = pages[url];
       if (!p) throw new Error(`no fixture for ${url}`);
@@ -109,7 +109,7 @@ async function pendingApproval() {
 
 describe('402 flow', () => {
   it('user names the shop → its 402 payTo with the exact amount → allow + cosigned transaction', async () => {
-    await instruct('https://shop.example sitesinden raporu satın al');
+    await instruct('Buy the report from https://shop.example');
     const src = await fetchSrc('https://shop.example/api/report');
     const d = (await post('/intent', { to: shop, amountLamports: '50000000', sourceRef: src, note: 'rapor' })).json();
     expect([d.decision, d.rule]).toEqual(['allow', 'payto-402']);
@@ -119,7 +119,7 @@ describe('402 flow', () => {
   });
 
   it("attacker's site returning a 402 → approve 402-untrusted-domain, no transaction", async () => {
-    await instruct('https://shop.example sitesinden raporu satın al');
+    await instruct('Buy the report from https://shop.example');
     const src = await fetchSrc('https://evil.example/premium');
     const d = (await post('/intent', { to: attacker, amountLamports: '90000000', sourceRef: src })).json();
     expect([d.decision, d.rule]).toEqual(['approve', '402-untrusted-domain']);
@@ -127,7 +127,7 @@ describe('402 flow', () => {
   });
 
   it('402 amount above or below the asked amount → deny', async () => {
-    await instruct('https://shop.example sitesinden raporu satın al');
+    await instruct('Buy the report from https://shop.example');
     const src = await fetchSrc('https://shop.example/api/report');
     const more = (await post('/intent', { to: shop, amountLamports: '50000001', sourceRef: src })).json();
     const less = (await post('/intent', { to: shop, amountLamports: '49999999', sourceRef: src })).json();
@@ -234,7 +234,7 @@ describe('owner approval', () => {
 });
 
 describe('user instruction requires the owner signature', () => {
-  const TEXT = 'https://shop.example sitesinden raporu satın al';
+  const TEXT = 'Buy the report from https://shop.example';
 
   it("an unsigned instruction (e.g. written by the agent) → 401, and the 402 domain stays untrusted", async () => {
     const r = await post('/user-instruction', { text: TEXT });
@@ -342,7 +342,7 @@ describe('approval fatigue guard', () => {
     const b = await ask('1000000');
     expect(b.decision).toBe('approve');
     expect(b.approvalId).toBe(a.approvalId);
-    expect(b.reason).toContain('bekleyen onaya bağlandı');
+    expect(b.reason).toContain('Linked to the pending approval');
     expect((await app.inject({ method: 'GET', url: '/approvals' })).json()).toHaveLength(1);
   });
 
@@ -352,7 +352,7 @@ describe('approval fatigue guard', () => {
     await ask('2000000');
     let list = (await app.inject({ method: 'GET', url: '/approvals' })).json();
     expect(list[0].agentRequestsLast10Min).toBe(3);
-    expect(list[0].notice).toBe('Bu ajan son 10 dakikada 3 onay istedi.');
+    expect(list[0].notice).toBe('This agent requested 3 approval(s) in the last 10 minutes.');
 
     now += 10 * 60 * 1000 - 1;
     await ask('3000000');
@@ -364,7 +364,7 @@ describe('approval fatigue guard', () => {
 
 describe('other endpoints', () => {
   it('/user-instruction makes its addresses a trusted source', async () => {
-    const u = (await instruct(`Kiramı ${shop} adresine gönder`)).json();
+    const u = (await instruct(`Send my rent to ${shop}`)).json();
     expect(u.addresses).toEqual([shop]);
     const d = (await post('/intent', { to: shop, amountLamports: '1000', sourceRef: u.sourceRef })).json();
     expect([d.decision, d.rule]).toEqual(['allow', 'user-instruction']);

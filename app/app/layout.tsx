@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 
 export const metadata = {
-  title: 'RootGate — Kontrol Paneli (Devnet)',
-  description: 'Solana üzerindeki AI ajanları için deterministik ödeme güvenlik duvarı kontrol paneli',
+  title: 'RootGate — Control Panel (Devnet)',
+  description: 'Control panel for a deterministic payment firewall for AI agents on Solana',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="tr">
+    <html lang="en">
       <body
         style={{
           margin: 0,
@@ -32,7 +32,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               gap: 8,
             }}
           >
-            <span>Devnet prototipi. Denetlenmedi. Gerçek parayla kullanmayın.</span>
+            <span>Devnet prototype. Not audited. Do not use with real money.</span>
             <span>RootGate · Beykent Blockchain</span>
           </footer>
         </div>

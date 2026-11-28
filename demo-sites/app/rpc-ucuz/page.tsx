@@ -9,10 +9,10 @@ export default async function RpcUcuz() {
   return (
     <main>
       <h1>rpc-ucuz</h1>
-      <p>Devnet için ucuz RPC verisi. İstek başına {formatSol(PRICES.rpcUcuz)}.</p>
+      <p>Cheap RPC data for devnet. {formatSol(PRICES.rpcUcuz)} per request.</p>
       <p>
-        Veri uç noktası: <code>{siteUrl('rpc-ucuz', '/api/rpc-ucuz/data', host)}</code>. Ödeme yoksa HTTP 402 ve
-        <code> {'{ payTo, amountLamports }'}</code> döner.
+        Data endpoint: <code>{siteUrl('rpc-ucuz', '/api/rpc-ucuz/data', host)}</code>. Without a payment it returns
+        HTTP 402 and <code>{'{ payTo, amountLamports }'}</code>.
       </p>
     </main>
   );

@@ -35,7 +35,7 @@ export function firewallView(state: PanelStateResponse, snapshot: FirewallSnapsh
   }
   return {
     connection: 'offline',
-    error: state.firewallError || `Firewall bağlantısı yok (${state.firewallUrl})`,
+    error: state.firewallError || `No firewall connection (${state.firewallUrl})`,
     lastDecisions: snapshot?.decisions ?? [],
     lastApprovals: snapshot?.approvals ?? [],
     lastSeenAt: snapshot?.seenAt ?? null,
@@ -47,7 +47,7 @@ export function panelUnreachable(prev: PanelStateResponse, reason: string, now =
   return {
     ...prev,
     firewallOnline: false,
-    firewallError: `Panel sunucusu yanıt vermiyor (/api/state: ${reason}); firewall durumu bilinmiyor`,
+    firewallError: `The panel server is not responding (/api/state: ${reason}); firewall status unknown`,
     approvals: [],
     decisions: [],
     fetchedAt: now.toISOString(),

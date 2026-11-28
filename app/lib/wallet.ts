@@ -36,7 +36,7 @@ export function detectBrowserWallet(win?: unknown): BrowserWalletProvider | null
 function readPubkey(pk: WalletPublicKeyLike | null | undefined): Address {
   const raw = pk?.toBase58 ? pk.toBase58() : pk?.toString();
   if (!raw || !isAddress(raw)) {
-    throw new Error('Cüzdandan geçerli bir Solana adresi alınamadı.');
+    throw new Error('Could not get a valid Solana address from the wallet.');
   }
   return raw;
 }
@@ -45,7 +45,7 @@ function readPubkey(pk: WalletPublicKeyLike | null | undefined): Address {
 export async function connectBrowserWallet(provider?: BrowserWalletProvider | null): Promise<Address> {
   const p = provider ?? detectBrowserWallet();
   if (!p) {
-    throw new Error('Tarayıcıda Solana cüzdanı (Phantom / Solflare) bulunamadı.');
+    throw new Error('No Solana wallet (Phantom / Solflare) found in the browser.');
   }
   const res = await p.connect();
   const pk = (res && typeof res === 'object' && 'publicKey' in res ? res.publicKey : undefined) ?? p.publicKey;
@@ -56,7 +56,7 @@ export async function connectBrowserWallet(provider?: BrowserWalletProvider | nu
 export function extractSignatureBytes(result: Uint8Array | { signature: Uint8Array }): Uint8Array {
   const bytes = result instanceof Uint8Array ? result : result?.signature;
   if (!(bytes instanceof Uint8Array) || bytes.byteLength !== 64) {
-    throw new Error('Cüzdan 64 baytlık geçerli bir Ed25519 imzası döndürmedi.');
+    throw new Error('The wallet did not return a valid 64-byte Ed25519 signature.');
   }
   return bytes;
 }

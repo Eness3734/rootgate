@@ -38,14 +38,14 @@ export function evaluateIntent(input: unknown, registry: SourceRegistry): Decisi
   const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
 
   if (!isExactAddress(raw.to)) {
-    return deny('invalid-format', '"to" geçerli bir Solana adresi değil (boşluk, kısaltma ya da hatalı karakter olabilir).');
+    return deny('invalid-format', '"to" is not a valid Solana address (it may contain spaces, be shortened or have invalid characters).');
   }
   const amount = parseLamports(raw.amountLamports);
   if (amount === null) {
-    return deny('invalid-format', '"amountLamports" pozitif bir tamsayı string olmalı ve u64 sınırını aşmamalı.');
+    return deny('invalid-format', '"amountLamports" must be a positive integer string within the u64 range.');
   }
   if (typeof raw.sourceRef !== 'string' || raw.sourceRef === '') {
-    return deny('invalid-format', '"sourceRef" eksik: adresin nereden geldiği bildirilmeli.');
+    return deny('invalid-format', '"sourceRef" is missing: the intent must say where the address came from.');
   }
   const intent: ParsedIntent = {
     to: raw.to,
@@ -56,15 +56,15 @@ export function evaluateIntent(input: unknown, registry: SourceRegistry): Decisi
 
   const cited = registry.get(intent.sourceRef);
   if (!cited) {
-    return deny('unknown-source', `"${intent.sourceRef}" diye bir kaynak kaydı yok.`, [], intent);
+    return deny('unknown-source', `There is no source record "${intent.sourceRef}".`, [], intent);
   }
 
   if (registry.matchesIn(cited, intent.to).length === 0) {
     const lookalike = registry.addressesIn(cited).find((a) => isLookalike(a, intent.to));
     const reason = lookalike
-      ? `Adres ${intent.sourceRef} kaynağında birebir geçmiyor. Kaynakta ilk ve son 4 karakteri aynı ` +
-        `başka bir adres var (${lookalike}): address poisoning şüphesi.`
-      : `Adres ${intent.sourceRef} kaynağında birebir geçmiyor; AI tarafından üretilmiş ya da değiştirilmiş olabilir.`;
+      ? `The address does not appear verbatim in ${intent.sourceRef}. The source has a different address ` +
+        `with the same first and last 4 characters (${lookalike}): suspected address poisoning.`
+      : `The address does not appear verbatim in ${intent.sourceRef}; it may have been generated or altered by the AI.`;
     return deny('not-in-source', reason, [], intent);
   }
 
@@ -73,32 +73,32 @@ export function evaluateIntent(input: unknown, registry: SourceRegistry): Decisi
   const matches = registry.allMatches(intent.to);
   const bestRank = Math.min(...matches.map((m) => CLASS_RANK[m.class]));
   const best = matches.filter((m) => CLASS_RANK[m.class] === bestRank);
-  const sources = `Kaynaklar: ${describe(matches)}.`;
+  const sources = `Sources: ${describe(matches)}.`;
   const sol = formatSol(intent.amountLamports);
   const first = best[0]!;
 
   switch (first.class) {
     case 'address-book':
-      return { decision: 'allow', rule: 'address-book', reason: `Adres kullanıcının adres defterinde ("${first.detail}"). ${sol} limit dahilinde gönderilebilir. ${sources}`, matches, intent };
+      return { decision: 'allow', rule: 'address-book', reason: `The address is in the user's address book ("${first.detail}"). ${sol} can be sent within limits. ${sources}`, matches, intent };
     case 'user-instruction':
-      return { decision: 'allow', rule: 'user-instruction', reason: `Adres kullanıcının kendi talimatında açıkça yazıyor. ${sol} limit dahilinde gönderilebilir. ${sources}`, matches, intent };
+      return { decision: 'allow', rule: 'user-instruction', reason: `The address is written explicitly in the user's own instruction. ${sol} can be sent within limits. ${sources}`, matches, intent };
     case 'payto-402': {
       // Prefer the 402 the agent cited; otherwise the first one.
       const m = best.find((x) => x.sourceRef === intent.sourceRef) ?? first;
       const asked = m.payment!.amountLamports;
       const askedSol = formatSol(asked);
       if (intent.amountLamports > asked) {
-        return deny('payto-amount-exceeded', `Satıcı 402 yanıtında ${askedSol} istedi, niyet ${sol}. İstenenden fazla ödeme yapılmaz. ${sources}`, matches, intent);
+        return deny('payto-amount-exceeded', `The merchant asked for ${askedSol} in its 402 response, the intent is ${sol}. Never pay more than asked. ${sources}`, matches, intent);
       }
       if (intent.amountLamports < asked) {
-        return deny('payto-amount-mismatch', `Satıcı 402 yanıtında ${askedSol} istedi, niyet ${sol}. Yalnızca istenen tutarla birebir eşleşen ödeme yapılır. ${sources}`, matches, intent);
+        return deny('payto-amount-mismatch', `The merchant asked for ${askedSol} in its 402 response, the intent is ${sol}. Only a payment that exactly matches the asked amount is made. ${sources}`, matches, intent);
       }
       const trusting = registry.trustingInstruction(m.domain!);
       if (!trusting) {
         return {
           decision: 'approve',
           rule: '402-untrusted-domain',
-          reason: `${m.domain} kendi 402 yanıtında ${askedSol} istiyor, ama bu domain hiçbir kullanıcı talimatında geçmiyor; saldırganın sitesi de 402 dönebilir. Kullanıcı onayı gerekli. ${sources}`,
+          reason: `${m.domain} asks for ${askedSol} in its own 402 response, but this domain is not in any user instruction; an attacker's site can return a 402 too. User approval required. ${sources}`,
           matches,
           intent,
         };
@@ -106,7 +106,7 @@ export function evaluateIntent(input: unknown, registry: SourceRegistry): Decisi
       return {
         decision: 'allow',
         rule: 'payto-402',
-        reason: `Adres ${m.domain} hizmetinin kendi 402 yanıtındaki payTo; domain kullanıcı talimatında geçiyor (${trusting.sourceRef}) ve tutar istenenle birebir aynı (${sol}). ${sources}`,
+        reason: `The address is the payTo in ${m.domain}'s own 402 response; the domain is in a user instruction (${trusting.sourceRef}) and the amount exactly matches the asked amount (${sol}). ${sources}`,
         matches,
         intent,
       };
@@ -115,7 +115,7 @@ export function evaluateIntent(input: unknown, registry: SourceRegistry): Decisi
       return {
         decision: 'approve',
         rule: first.class,
-        reason: `Adres yalnızca ${CLASS_LABEL[first.class]} içinde geçiyor; burada prompt injection olabilir. ${sol} için kullanıcı onayı gerekli. ${sources}`,
+        reason: `The address only appears in ${CLASS_LABEL[first.class]}; this may be a prompt injection. User approval required for ${sol}. ${sources}`,
         matches,
         intent,
       };

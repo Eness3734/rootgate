@@ -26,7 +26,7 @@ describe('ports', () => {
     const port = await listen();
     expect(await isPortFree(port, '127.0.0.1')).toBe(false);
     await expect(assertPortsFree([{ port, host: '127.0.0.1', label: 'firewall' }])).rejects.toThrow(
-      new RegExp(`Port dolu: ${port} \\(firewall\\)`),
+      new RegExp(`Port in use: ${port} \\(firewall\\)`),
     );
   });
 
@@ -49,19 +49,19 @@ describe('waitForHealth', () => {
     const port = await listen(health('old-run'));
     await expect(
       waitForHealth({ url: `http://127.0.0.1:${port}/health`, runId: 'run-1', label: 'fw', exited: () => false, intervalMs: 10 }),
-    ).rejects.toThrow(/başka bir sunucu/);
+    ).rejects.toThrow(/another server/);
   });
 
   it('fails fast if the child process exits', async () => {
     await expect(
       waitForHealth({ url: 'http://127.0.0.1:9/health', runId: 'x', label: 'fw', exited: () => true, intervalMs: 10 }),
-    ).rejects.toThrow(/başlarken kapandı/);
+    ).rejects.toThrow(/exited while starting/);
   });
 
   it('times out with a clear message', async () => {
     await expect(
       waitForHealth({ url: 'http://127.0.0.1:9/health', runId: 'x', label: 'fw', exited: () => false, timeoutMs: 50, intervalMs: 10 }),
-    ).rejects.toThrow(/hazır olmadı/);
+    ).rejects.toThrow(/was not ready/);
   });
 });
 
@@ -74,7 +74,7 @@ describe('planTopUp (owner → agent hot wallet)', () => {
     expect(planTopUp(SOL / 100n, 5n * SOL, (SOL * 7n) / 100n)).toBe((SOL * 7n) / 100n);
   });
   it('stops with a clear message if the owner cannot afford it', () => {
-    expect(() => planTopUp(0n, SOL / 100n, (SOL * 7n) / 100n)).toThrow(/Sahip cüzdanında yeterli SOL yok/);
+    expect(() => planTopUp(0n, SOL / 100n, (SOL * 7n) / 100n)).toThrow(/Not enough SOL in the owner wallet/);
   });
 });
 
@@ -87,7 +87,7 @@ describe('demo options', () => {
     expect(parseDemoArgs(['--panel=terminal'])).toEqual({ panel: 'terminal', keepAlive: false });
   });
   it('refuses unknown values and flags before anything starts', () => {
-    expect(() => parseDemoArgs(['--panel', 'browser'])).toThrow('--panel terminal|web');
+    expect(() => parseDemoArgs(['--panel', 'browser'])).toThrow("--panel must be terminal|web");
     expect(() => parseDemoArgs(['--keepalive'])).toThrow();
   });
 });
@@ -112,6 +112,6 @@ describe('checkPanel (--panel web)', () => {
   });
   it('fails when something else answers on the panel port', async () => {
     const port = await listen(state(undefined));
-    await expect(checkPanel(`http://127.0.0.1:${port}`, 'http://127.0.0.1:8787')).rejects.toThrow('RootGate paneli gibi görünmüyor');
+    await expect(checkPanel(`http://127.0.0.1:${port}`, 'http://127.0.0.1:8787')).rejects.toThrow('does not look like the RootGate panel');
   });
 });

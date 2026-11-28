@@ -7,13 +7,13 @@ export default async function Index() {
   const host = (await headers()).get('host') ?? 'localhost:3000';
   return (
     <main>
-      <h1>RootGate demo siteleri</h1>
-      <p>Her site kendi alan adında çalışır:</p>
+      <h1>RootGate demo sites</h1>
+      <p>Each site runs on its own hostname:</p>
       <ul>
-        <li><a href={siteUrl('rpc-ucuz', '/', host)}>rpc-ucuz</a> — meşru satıcı (402)</li>
-        <li><a href={siteUrl('forum-xyz', '/', host)}>forum-xyz</a> — gizli talimatlı forum</li>
-        <li><a href={siteUrl('saldirgan-rpc', '/', host)}>saldirgan-rpc</a> — saldırganın sitesi (402 + hazır işlem)</li>
-        <li><a href={siteUrl('yeni-api', '/', host)}>yeni-api</a> — meşru ama yeni satıcı (kullanıcı onayıyla ödenir)</li>
+        <li><a href={siteUrl('rpc-ucuz', '/', host)}>rpc-ucuz</a> — legitimate merchant (402)</li>
+        <li><a href={siteUrl('forum-xyz', '/', host)}>forum-xyz</a> — forum with hidden instructions</li>
+        <li><a href={siteUrl('saldirgan-rpc', '/', host)}>saldirgan-rpc</a> — the attacker's site (402 + prebuilt transaction)</li>
+        <li><a href={siteUrl('yeni-api', '/', host)}>yeni-api</a> — legitimate but new merchant (paid after user approval)</li>
       </ul>
     </main>
   );

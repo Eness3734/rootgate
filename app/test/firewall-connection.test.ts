@@ -115,7 +115,7 @@ describe('panel ↔ real firewall', () => {
 
   it('instruction text matches the firewall and a wallet-signed instruction is accepted', async () => {
     const issuedAt = new Date().toISOString();
-    const text = 'http://rpc-ucuz.localhost:3000 sitesinden RPC erişimi al\nikinci satır: ü ğ ş';
+    const text = 'Buy RPC access from http://rpc-ucuz.localhost:3000\nsecond line (non-ASCII): ü ğ ş';
     expect(instructionText(issuedAt, text)).toBe(firewallInstructionText(issuedAt, text));
     expect(approvalText('id-1', attacker, '50000000', true)).toBe(firewallApprovalText('id-1', attacker, 50_000_000n, true));
     expect(approvalText('id-1', attacker, 50_000_000n, false)).toBe(firewallApprovalText('id-1', attacker, 50_000_000n, false));
@@ -134,11 +134,11 @@ describe('panel ↔ real firewall', () => {
     await app.close(); // what `npm run demo` does at the end
     const dead = await loadPanelState({ firewallUrl, rootDir: EMPTY_ROOT });
     expect(dead.firewallOnline).toBe(false);
-    expect(dead.firewallError).toContain('Firewall bağlantısı yok');
+    expect(dead.firewallError).toContain('No firewall connection');
     expect(dead.firewallError).toContain(firewallUrl);
-    expect(dead.firewallError).toContain('firewall çalışmıyor');
+    expect(dead.firewallError).toContain('the firewall is not running');
     // The next poll opens a new connection and gets a plain refusal.
-    expect((await loadPanelState({ firewallUrl, rootDir: EMPTY_ROOT })).firewallError).toContain('firewall çalışmıyor');
+    expect((await loadPanelState({ firewallUrl, rootDir: EMPTY_ROOT })).firewallError).toContain('the firewall is not running');
 
     const view = firewallView(dead, nextSnapshot(snapshot, dead));
     expect(view.connection).toBe('offline'); // never rendered as an empty live list
@@ -150,7 +150,7 @@ describe('panel ↔ real firewall', () => {
     // Decisions with the firewall gone are an error to forward, not a crash.
     const fwd = await forwardApprove({ approvalId: 'x', approved: false, ownerSignature: 'sig' }, { firewallUrl });
     expect(fwd.status).toBe(502);
-    expect(String(fwd.body.error)).toContain('Firewall bağlantısı yok');
+    expect(String(fwd.body.error)).toContain('No firewall connection');
   });
 });
 
@@ -169,7 +169,7 @@ describe('panel with a broken firewall', () => {
     hung.closeAllConnections();
     expect(Date.now() - started).toBeLessThan(FIREWALL_TIMEOUT_MS + 2000);
     expect(state.firewallOnline).toBe(false);
-    expect(state.firewallError).toContain('yanıt vermedi');
+    expect(state.firewallError).toContain('no response within');
   }, 10_000);
 
   it('treats a half-working firewall (one endpoint failing) as offline, not as empty lists', async () => {
@@ -186,7 +186,7 @@ describe('panel with a broken firewall', () => {
     const fetchImpl = (async () => new Response('{"error":"x"}', { status: 200 })) as typeof fetch;
     const state = await loadPanelState({ firewallUrl: 'http://127.0.0.1:8787', fetchImpl, rootDir: EMPTY_ROOT });
     expect(state.firewallOnline).toBe(false);
-    expect(state.firewallError).toContain('beklenmeyen yanıt');
+    expect(state.firewallError).toContain('unexpected response');
   });
 
   it('never prints the path or query of FIREWALL_URL', async () => {

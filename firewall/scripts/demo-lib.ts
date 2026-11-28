@@ -18,8 +18,8 @@ export async function assertPortsFree(ports: { port: number; host: string; label
   for (const p of ports) if (!(await isPortFree(p.port, p.host))) busy.push(`${p.port} (${p.label})`);
   if (busy.length) {
     throw new Error(
-      `Port dolu: ${busy.join(', ')}. Önceki bir demo ya da elle başlatılmış bir sunucu açık kalmış olabilir.\n` +
-        `Bulmak için: ss -ltnp | grep -E ':(${ports.map((p) => p.port).join('|')}) '  → ilgili PID'yi kapatıp tekrar deneyin.`,
+      `Port in use: ${busy.join(', ')}. A previous demo or a manually started server may still be running.\n` +
+        `To find it: ss -ltnp | grep -E ':(${ports.map((p) => p.port).join('|')}) '  → stop that PID and try again.`,
     );
   }
 }
@@ -46,23 +46,23 @@ export async function waitForHealth(opts: {
 }): Promise<{ version: string; pid: number }> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const deadline = Date.now() + (opts.timeoutMs ?? 60_000);
-  const logHint = opts.logPath ? `\n--- ${opts.logPath} (son satırlar) ---\n${tail(opts.logPath)}` : '';
+  const logHint = opts.logPath ? `\n--- ${opts.logPath} (last lines) ---\n${tail(opts.logPath)}` : '';
   while (Date.now() < deadline) {
-    if (opts.exited()) throw new Error(`${opts.label} başlarken kapandı.${logHint}`);
+    if (opts.exited()) throw new Error(`${opts.label} exited while starting.${logHint}`);
     try {
       const res = await fetchImpl(opts.url);
       if (res.ok) {
         const h = (await res.json()) as { runId?: string | null; version: string; pid: number };
         if (h.runId === opts.runId) return { version: h.version, pid: h.pid };
-        throw new Error(`${opts.label}: portta başka bir sunucu yanıt veriyor (runId ${String(h.runId)}, pid ${h.pid}).`);
+        throw new Error(`${opts.label}: another server is answering on the port (runId ${String(h.runId)}, pid ${h.pid}).`);
       }
     } catch (err) {
-      if (err instanceof Error && err.message.includes('başka bir sunucu')) throw err;
+      if (err instanceof Error && err.message.includes('another server')) throw err;
       /* not up yet */
     }
     await new Promise((r) => setTimeout(r, opts.intervalMs ?? 500));
   }
-  throw new Error(`${opts.label} ${opts.timeoutMs ?? 60_000} ms içinde hazır olmadı.${logHint}`);
+  throw new Error(`${opts.label} was not ready within ${opts.timeoutMs ?? 60_000} ms.${logHint}`);
 }
 
 const SOL = 1_000_000_000n;
@@ -78,8 +78,8 @@ export function planTopUp(agentBalance: bigint, ownerBalance: bigint, need: bigi
   const topUp = need - agentBalance + SOL / 100n;
   if (ownerBalance < topUp + OWNER_FEE_RESERVE) {
     throw new Error(
-      `Sahip cüzdanında yeterli SOL yok: ${ownerBalance} lamport var, ajana ${topUp} + ücretler için ` +
-        `${topUp + OWNER_FEE_RESERVE} lamport gerekli. faucet.solana.com'dan devnet SOL alın.`,
+      `Not enough SOL in the owner wallet: it has ${ownerBalance} lamports, but ${topUp + OWNER_FEE_RESERVE} lamports ` +
+        `are needed (${topUp} for the agent + fees). Get devnet SOL from faucet.solana.com.`,
     );
   }
   return topUp;
@@ -102,7 +102,7 @@ export function parseDemoArgs(argv: string[]): DemoOptions {
     allowPositionals: false,
   });
   if (values.panel !== 'terminal' && values.panel !== 'web') {
-    throw new Error(`--panel terminal|web olmalı (verilen: ${values.panel})`);
+    throw new Error(`--panel must be terminal|web (got: ${values.panel})`);
   }
   return { panel: values.panel, keepAlive: values['keep-alive'] };
 }
@@ -116,23 +116,23 @@ export async function checkPanel(
   firewallUrl: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
-  const hint = `Paneli başka bir terminalde başlatın: cd app && npm run dev  (sonra ${panelUrl} adresini açın)`;
+  const hint = `Start the panel in another terminal: cd app && npm run dev  (then open ${panelUrl})`;
   let body: { firewallUrl?: string };
   try {
     const res = await fetchImpl(`${panelUrl}/api/state`, { signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     body = (await res.json()) as { firewallUrl?: string };
   } catch (err) {
-    throw new Error(`--panel web: panel ${panelUrl} adresinde yanıt vermiyor (${(err as Error).message}).\n${hint}`);
+    throw new Error(`--panel web: the panel is not responding at ${panelUrl} (${(err as Error).message}).\n${hint}`);
   }
   const want = new URL(firewallUrl).origin;
   if (body.firewallUrl === undefined) {
-    throw new Error(`--panel web: ${panelUrl} RootGate paneli gibi görünmüyor ya da eski sürüm (firewallUrl yok).\n${hint}`);
+    throw new Error(`--panel web: ${panelUrl} does not look like the RootGate panel, or it is an old version (no firewallUrl).\n${hint}`);
   }
   if (body.firewallUrl !== want) {
     throw new Error(
-      `--panel web: panel ${body.firewallUrl} adresindeki firewall'a bakıyor, demo ise ${want} kullanacak. ` +
-        `Paneli FIREWALL_URL=${want} ile yeniden başlatın.`,
+      `--panel web: the panel is watching the firewall at ${body.firewallUrl}, but the demo will use ${want}. ` +
+        `Restart the panel with FIREWALL_URL=${want}.`,
     );
   }
 }

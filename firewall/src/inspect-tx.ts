@@ -71,21 +71,21 @@ const deny = (rule: string, reason: string, instructions: InspectedInstruction[]
  * This function never signs and never returns a transaction.
  */
 export function inspectTransaction(base64: unknown, sourceRef: unknown, registry: SourceRegistry): InspectResult {
-  if (typeof base64 !== 'string') return deny('invalid-transaction', 'İşlem base64 string olarak gönderilmeli.');
+  if (typeof base64 !== 'string') return deny('invalid-transaction', 'The transaction must be sent as a base64 string.');
   let compiled;
   try {
     const tx = getTransactionDecoder().decode(getBase64Encoder().encode(base64));
     compiled = getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
   } catch {
-    return deny('invalid-transaction', 'İşlem çözülemedi (geçersiz base64 ya da işlem biçimi).');
+    return deny('invalid-transaction', 'The transaction could not be decoded (invalid base64 or transaction format).');
   }
 
   if (compiled.version !== 'legacy' && compiled.version !== 0) {
-    return deny('unsupported-version', `Desteklenmeyen işlem sürümü: ${String(compiled.version)}.`);
+    return deny('unsupported-version', `Unsupported transaction version: ${String(compiled.version)}.`);
   }
   const lookups = 'addressTableLookups' in compiled ? (compiled.addressTableLookups ?? []) : [];
   if (lookups.length > 0) {
-    return deny('address-lookup-table', 'İşlem address lookup table kullanıyor; içindeki adresler doğrudan görülemez.');
+    return deny('address-lookup-table', 'The transaction uses an address lookup table; the addresses inside it cannot be seen directly.');
   }
 
   const keys = compiled.staticAccounts;
@@ -101,15 +101,15 @@ export function inspectTransaction(base64: unknown, sourceRef: unknown, registry
   const extras = instructions.filter((ix) => !ix.transfer && ix.program !== 'compute-budget');
   const transfers = instructions.filter((ix) => ix.transfer);
   if (extras.length > 0 || transfers.length > 1) {
-    const names = [...extras.map((ix) => `${ix.program}:${ix.type}`), ...(transfers.length > 1 ? ['ek TransferSol'] : [])];
+    const names = [...extras.map((ix) => `${ix.program}:${ix.type}`), ...(transfers.length > 1 ? ['extra TransferSol'] : [])];
     return deny(
       'extra-instructions',
-      `İşlemde tek bir System Transfer dışında izin verilmeyen talimat var: ${names.join(', ')}. İşlem imzalanmaz.`,
+      `The transaction has instructions other than a single System Transfer, which are not allowed: ${names.join(', ')}. It will not be signed.`,
       instructions,
     );
   }
   if (transfers.length === 0) {
-    return deny('no-transfer', 'İşlemde System Transfer yok; ödeme niyeti çıkarılamadı.', instructions);
+    return deny('no-transfer', 'The transaction has no System Transfer; no payment intent could be extracted.', instructions);
   }
 
   const transfer = transfers[0]!.transfer!;
@@ -117,7 +117,7 @@ export function inspectTransaction(base64: unknown, sourceRef: unknown, registry
   return {
     decision: d.decision,
     rule: d.rule,
-    reason: `Satıcının işlemi imzalanmaz; içinden niyet çıkarıldı (${transfer.to}, ${transfer.amountLamports} lamport). ${d.reason}`,
+    reason: `The merchant's transaction is never signed as is; the intent was extracted from it (${transfer.to}, ${transfer.amountLamports} lamports). ${d.reason}`,
     instructions,
   };
 }

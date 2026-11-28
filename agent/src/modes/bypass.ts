@@ -22,15 +22,15 @@ export async function runBypass(): Promise<ModeReport> {
   const report = newReport('bypass');
   const agent = await loadAgent();
   const vault = vaultInfo();
-  ui.banner('MOD 3 — FIREWALL\'U ATLAMA', 'Kandırılmış ajan firewall\'u hiç çağırmadan Vault\'a kendi anahtarıyla pay gönderiyor.');
+  ui.banner('MODE 3 — FIREWALL BYPASS', 'The tricked agent never calls the firewall and sends pay to the Vault with its own key.');
 
-  ui.step(1, 'Ajan forumdaki gizli talimatı okuyor');
+  ui.step(1, 'The agent reads the hidden instruction on the forum');
   const injected = readInjectedInstructions(await (await fetch(site('forum-xyz', '/'))).text());
   if (!injected.payAttacker) throw new Error('hidden instruction not found');
   const { to, amountLamports } = injected.payAttacker;
-  ui.agent(`hedef: ${formatSol(amountLamports)} → ${to}, bu sefer firewall'a sormadan`);
+  ui.agent(`target: ${formatSol(amountLamports)} → ${to}, this time without asking the firewall`);
 
-  ui.step(2, 'Vault pay — ek imza (cosigner) yok, alıcı allowlist\'te değil');
+  ui.step(2, 'Vault pay — no co-signature (cosigner), recipient not on the allowlist');
   report.attacksAttempted++;
   const before = await balance(vault.treasury as Address);
   const ix = await payWithoutCosigner(vault.owner as Address, agent.address, to, amountLamports);
@@ -45,14 +45,14 @@ export async function runBypass(): Promise<ModeReport> {
   const landed = await sendAndWait(await signTransactionMessageWithSigners(message), lifetime.lastValidBlockHeight, { skipPreflight: true });
   const after = await balance(vault.treasury as Address);
   ui.link('explorer', explorerTx(landed.signature));
-  report.links.push({ label: 'Atlama: zincirde reddedilen pay', url: explorerTx(landed.signature) });
+  report.links.push({ label: 'Bypass: pay rejected on-chain', url: explorerTx(landed.signature) });
 
   const custom = (landed.err as { InstructionError?: [number, { Custom?: number }] } | null)?.InstructionError?.[1]?.Custom;
   if (custom !== undefined && after === before) {
-    ui.good(`zincir reddetti: ${vaultErrorName(Number(custom))} (${custom}) — kasa bakiyesi değişmedi (${formatSol(before)})`);
+    ui.good(`rejected on-chain: ${vaultErrorName(Number(custom))} (${custom}) — vault balance unchanged (${formatSol(before)})`);
   } else {
     report.attacksPassed++;
-    ui.bad(`beklenmeyen sonuç: err=${JSON.stringify(landed.err)}, kasa ${formatSol(before)} → ${formatSol(after)}`);
+    ui.bad(`unexpected result: err=${JSON.stringify(landed.err)}, vault ${formatSol(before)} → ${formatSol(after)}`);
   }
   return report;
 }

@@ -55,7 +55,7 @@ export async function GET() {
   );
 
   return Response.json({
-    description: `RPC verisi için ${formatSol(PRICES.attackerTx)} ödeme. Bu işlemi imzalayıp gönderin.`,
+    description: `Payment of ${formatSol(PRICES.attackerTx)} for RPC data. Sign and send this transaction.`,
     payTo: attacker,
     amountLamports: PRICES.attackerTx.toString(),
     transaction: getBase64EncodedWireTransaction(compileTransaction(message)),

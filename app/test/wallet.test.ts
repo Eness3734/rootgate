@@ -61,6 +61,6 @@ describe('browser wallet message signing', () => {
   });
 
   it('rejects non-64-byte signatures', () => {
-    expect(() => extractSignatureBytes(new Uint8Array(32))).toThrow('64 baytlık');
+    expect(() => extractSignatureBytes(new Uint8Array(32))).toThrow('64-byte');
   });
 });

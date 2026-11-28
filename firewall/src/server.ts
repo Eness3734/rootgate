@@ -54,7 +54,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   app.post('/fetch', async (req, reply) => {
     const { url } = body(req);
-    if (typeof url !== 'string') return reply.code(400).send({ error: '"url" string olmalı' });
+    if (typeof url !== 'string') return reply.code(400).send({ error: '"url" must be a string' });
     try {
       const page = await deps.fetchPage(url);
       const record = deps.registry.addFetch(page);
@@ -93,12 +93,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       // Same recipient and amount as a pending approval → link to it instead of asking again.
       const existing = approvals.findPending(d.intent!.to, d.intent!.amountLamports);
       if (existing) {
-        const reason = `${d.reason} Aynı alıcı ve tutar için bekleyen onaya bağlandı.`;
+        const reason = `${d.reason} Linked to the pending approval for the same recipient and amount.`;
         await deps.log.logDecision({ ...logged, reason, approvalId: existing.id });
         return { ...base, reason, approvalId: existing.id };
       }
       if (approvals.pendingCount() >= MAX_PENDING_APPROVALS) {
-        const reason = `Zaten ${MAX_PENDING_APPROVALS} onay sahibin kararını bekliyor; yeni onay istenmez (onay yorgunluğu koruması). Önce bekleyenler karara bağlanmalı.`;
+        const reason = `${MAX_PENDING_APPROVALS} approvals are already waiting for the owner; no new approval is requested (approval-fatigue protection). The pending ones must be decided first.`;
         await deps.log.logDecision({ ...logged, decision: 'deny', rule: 'approval-limit', reason });
         return { decision: 'deny', rule: 'approval-limit', reason };
       }
@@ -125,7 +125,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       domains: [...new Set(a.decision.matches.map((m) => m.domain).filter((d): d is string => !!d))],
       /** How many approvals this agent asked for in the last 10 minutes (approval-fatigue signal). */
       agentRequestsLast10Min: recent,
-      notice: `Bu ajan son 10 dakikada ${recent} onay istedi.`,
+      notice: `This agent requested ${recent} approval(s) in the last 10 minutes.`,
     }));
   });
 
@@ -133,7 +133,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // transaction; it still needs the agent's own signature before it can be sent.
   app.get<{ Params: { approvalId: string } }>('/intent/:approvalId', async (req, reply) => {
     const s = approvals.status(req.params.approvalId);
-    if (!s) return reply.code(404).send({ error: 'Böyle bir onay yok.' });
+    if (!s) return reply.code(404).send({ error: 'No such approval.' });
     return s;
   });
 
@@ -141,19 +141,19 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const { id } = req.params;
     const { approved, ownerSignature } = body(req);
     const pending = approvals.peek(id);
-    if (!pending) return reply.code(404).send({ error: 'Bekleyen onay yok (kullanılmış ya da süresi dolmuş).' });
-    if (typeof approved !== 'boolean') return reply.code(400).send({ error: '"approved" boolean olmalı' });
+    if (!pending) return reply.code(404).send({ error: 'No pending approval (already used or expired).' });
+    if (typeof approved !== 'boolean') return reply.code(400).send({ error: '"approved" must be a boolean' });
     if (!(await verifyOwnerSignature(deps.vault.owner, pending, approved, ownerSignature))) {
-      return reply.code(401).send({ error: 'Sahip imzası geçersiz.' });
+      return reply.code(401).send({ error: 'Invalid owner signature.' });
     }
     // No `await` between the check above and this claim: of two concurrent decisions on
     // the same id, only the first gets here with the approval still pending.
     const claimed = approvals.claim(id);
-    if (!claimed) return reply.code(409).send({ error: 'Bu onay için zaten karar verildi ya da veriliyor.' });
+    if (!claimed) return reply.code(409).send({ error: 'This approval has already been decided or is being decided.' });
     const intent = intentJson(claimed.intent);
     if (!approved) {
       approvals.resolve(id, { status: 'rejected' });
-      const reason = 'Kullanıcı ödemeyi cüzdan imzasıyla reddetti.';
+      const reason = 'The user rejected the payment with a wallet signature.';
       await deps.log.logDecision({ endpoint: '/approve', decision: 'deny', rule: 'user-rejected', reason, intent, approvalId: id });
       return { decision: 'deny', rule: 'user-rejected', reason };
     }
@@ -166,7 +166,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       throw err;
     }
     approvals.resolve(id, { status: 'approved', ...built });
-    const reason = `Kullanıcı cüzdan imzasıyla onayladı (önceki kural: ${claimed.decision.rule}). İşlemi ajan GET /intent/${id} ile alır.`;
+    const reason = `The user approved with a wallet signature (previous rule: ${claimed.decision.rule}). The agent fetches the transaction from GET /intent/${id}.`;
     await deps.log.logDecision({ endpoint: '/approve', decision: 'allow', rule: 'user-approved', reason, intent, approvalId: id });
     return { decision: 'allow', rule: 'user-approved', reason };
   });
