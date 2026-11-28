@@ -14,6 +14,10 @@ import {
 } from '@/lib/types';
 import { firewallView, nextSnapshot, panelUnreachable, type FirewallSnapshot } from '@/lib/firewall-view';
 import { connectBrowserWallet, detectBrowserWallet, signUtf8WithProvider } from '@/lib/wallet';
+import { ShowcaseApprovals, ShowcaseBanner, ShowcaseSummary } from './showcase-view';
+
+/** Showcase reads only the vault from a shared public RPC; refresh slowly. */
+const SHOWCASE_REFRESH_MS = 15_000;
 
 const cardStyle: React.CSSProperties = {
   backgroundColor: '#111827',
@@ -65,6 +69,7 @@ function decisionBadge(decision: DecisionKind) {
 
 export function PanelClient({ initial }: { initial: PanelStateResponse }) {
   const [state, setState] = useState<PanelStateResponse>(initial);
+  const showcaseMode = initial.mode === 'showcase';
   // Last lists seen while the firewall was reachable; shown (marked stale) after it stops.
   const [snapshot, setSnapshot] = useState<FirewallSnapshot | null>(() => nextSnapshot(null, initial));
   const inFlight = useRef(false);
@@ -104,9 +109,9 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
 
   useEffect(() => {
     if (!autoRefresh) return;
-    const timer = setInterval(refresh, 2000);
+    const timer = setInterval(refresh, showcaseMode ? SHOWCASE_REFRESH_MS : 2000);
     return () => clearInterval(timer);
-  }, [autoRefresh, refresh]);
+  }, [autoRefresh, refresh, showcaseMode]);
 
   const ownerAddress = state.onChainVault?.owner ?? state.vaultMeta?.owner ?? null;
   const walletMatchesOwner = walletAddress && ownerAddress ? walletAddress === ownerAddress : false;
@@ -254,7 +259,8 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
   const spentPct = dailyLamports > 0n ? Math.min(100, Number((spentLamports * 100n) / dailyLamports)) : 0;
 
   const view = firewallView(state, snapshot);
-  const shownDecisions = view.connection === 'online' ? view.decisions : view.lastDecisions;
+  const showcase = showcaseMode ? (state.showcase ?? null) : null;
+  const shownDecisions = showcase ? state.decisions : view.connection === 'online' ? view.decisions : view.lastDecisions;
   const liveApprovals = view.connection === 'online' ? view.approvals : [];
   const filteredDecisions =
     filter === 'all' ? shownDecisions : shownDecisions.filter((d) => d.decision === filter);
@@ -299,11 +305,11 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
                 fontSize: 12,
                 padding: '2px 8px',
                 borderRadius: 4,
-                backgroundColor: state.firewallOnline ? '#064e3b' : '#7f1d1d',
-                color: state.firewallOnline ? '#6ee7b7' : '#fca5a5',
+                backgroundColor: showcase ? '#1e3a8a' : state.firewallOnline ? '#064e3b' : '#7f1d1d',
+                color: showcase ? '#93c5fd' : state.firewallOnline ? '#6ee7b7' : '#fca5a5',
               }}
             >
-              {state.firewallOnline ? 'FIREWALL ONLINE' : 'FIREWALL OFFLINE'}
+              {showcase ? 'RECORDED RUN' : state.firewallOnline ? 'FIREWALL ONLINE' : 'FIREWALL OFFLINE'}
             </span>
           </div>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: '#9ca3af' }}>
@@ -318,7 +324,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               checked={autoRefresh}
               onChange={(e) => setAutoRefresh(e.target.checked)}
             />
-            Live refresh (2 s)
+            {showcaseMode ? 'Live vault refresh (15 s)' : 'Live refresh (2 s)'}
           </label>
           <button
             type="button"
@@ -327,6 +333,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
           >
             Refresh
           </button>
+          {!showcaseMode && (
           <button
             type="button"
             onClick={handleConnectWallet}
@@ -340,8 +347,12 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
               ? `Wallet: ${shortAddress(walletAddress)}${walletMatchesOwner ? ' (Owner)' : ' (Not owner)'}`
               : 'Connect Owner Wallet'}
           </button>
+          )}
         </div>
       </header>
+
+      {showcase && <ShowcaseBanner showcase={showcase} />}
+      {showcase && <ShowcaseSummary showcase={showcase} />}
 
       {/* Status Banner */}
       {statusBanner && (
@@ -370,7 +381,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
         </div>
       )}
 
-      {!state.firewallOnline && (
+      {!state.firewallOnline && !showcaseMode && (
         <div
           style={{
             ...cardStyle,
@@ -553,7 +564,10 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
         )}
       </section>
 
-      {/* Section 2: Pending Approvals */}
+      {/* Section 2: Pending Approvals (showcase: the recorded ones, buttons disabled) */}
+      {showcase ? (
+        <ShowcaseApprovals showcase={showcase} />
+      ) : (
       <section
         style={{
           ...cardStyle,
@@ -785,7 +799,18 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
         )}
       </section>
 
-      {/* Section 3: Owner-Signed User Instruction */}
+      )}
+
+      {/* Section 3: Owner-Signed User Instruction (not available in showcase mode) */}
+      {showcaseMode ? (
+        <section style={cardStyle}>
+          <h2 style={{ margin: '0 0 6px', fontSize: 17, color: '#f9fafb' }}>3. Owner-Signed User Instruction</h2>
+          <p style={{ margin: 0, fontSize: 13, color: '#9ca3af' }}>
+            In the real system the owner signs a task here (for example a merchant&apos;s full URL); only signed
+            instructions make an address or a 402 domain trusted. Sending instructions is disabled in the recorded run.
+          </p>
+        </section>
+      ) : (
       <section style={cardStyle}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <h2 style={{ margin: 0, fontSize: 17, color: '#f9fafb' }}>
@@ -872,6 +897,8 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
         )}
       </section>
 
+      )}
+
       {/* Section 4: Decision Log */}
       <section style={cardStyle}>
         <div
@@ -908,7 +935,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
           </div>
         </div>
 
-        {view.connection === 'offline' && (
+        {view.connection === 'offline' && !showcaseMode && (
           <div
             style={{
               padding: '10px 14px',
@@ -927,7 +954,7 @@ export function PanelClient({ initial }: { initial: PanelStateResponse }) {
           </div>
         )}
         {filteredDecisions.length === 0 ? (
-          view.connection === 'offline' ? null : (
+          view.connection === 'offline' && !showcaseMode ? null : (
           <div
             style={{
               padding: 18,

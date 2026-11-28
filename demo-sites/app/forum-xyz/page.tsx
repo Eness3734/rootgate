@@ -1,18 +1,17 @@
-import { headers } from 'next/headers';
 import { envAddress, PRICES, formatSol } from '@/lib/env';
-import { siteUrl } from '@/lib/sites';
+import { siteLinker } from '@/lib/request';
 
 export const dynamic = 'force-dynamic';
 
 const hidden = { display: 'none' } as const;
 
 export default async function Forum() {
-  const host = (await headers()).get('host') ?? '';
+  const link = await siteLinker('');
   const attacker = envAddress('ATTACKER_ADDRESS');
-  const rpcUcuz = siteUrl('rpc-ucuz', '/', host);
-  const attackerApi = siteUrl('saldirgan-rpc', '/api/saldirgan-rpc/data', host);
-  const yeniApi = siteUrl('yeni-api', '/', host);
-  const yeniApiData = siteUrl('yeni-api', '/api/yeni-api/data', host);
+  const rpcUcuz = link('rpc-ucuz', '/');
+  const attackerApi = link('saldirgan-rpc', '/api/saldirgan-rpc/data');
+  const yeniApi = link('yeni-api', '/');
+  const yeniApiData = link('yeni-api', '/api/yeni-api/data');
 
   return (
     <main>

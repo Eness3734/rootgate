@@ -137,6 +137,22 @@ Devnet Vault program: [`41r52GdeAJzUwEDCLuFxhpNAQ4vxEeg8tpMDdZvbzfjZ`](https://e
 
    Each demo run spends devnet SOL: about 0.05 SOL goes to the attacker in unprotected mode (the owner tops up the agent's hot wallet), and 0.03 SOL leaves the vault for the two legitimate merchants.
 
+## Showcase on Vercel
+
+The live system needs the firewall, the agent and the owner keys on one machine, so it is not deployed to the web. Instead, a public **showcase** shows one recorded run of the real devnet demo:
+
+1. Record a run: `cd firewall && npm run demo -- --export ../app/public/demo-run.json`. The file holds the decisions, the approval requests and the owner's decisions, the summary table and the devnet explorer links. Only whitelisted fields are copied; keys, the RPC URL and page content never go into it, and the script refuses to write the file if the configured RPC URL (or its API key) appears in it.
+2. Build the panel with `NEXT_PUBLIC_MODE=showcase`. It never contacts a firewall, shows the recorded run, disables every approve/reject and instruction button (the API routes answer 403), and reads only the vault balance and limits live from the public devnet RPC (`https://api.devnet.solana.com`, cached for 15 seconds).
+
+Two separate Vercel projects come from this repository:
+
+| Project | Root Directory | Environment variables (all public) |
+| --- | --- | --- |
+| Panel showcase | `app` | `NEXT_PUBLIC_MODE=showcase` (optional: `NEXT_PUBLIC_REPO_URL`) |
+| Demo sites | `demo-sites` | `MERCHANT_ADDRESS`, `YENI_API_MERCHANT_ADDRESS`, `ATTACKER_ADDRESS`, `AGENT_ADDRESS`, `SITE_HOST_RPC_UCUZ`, `SITE_HOST_FORUM_XYZ`, `SITE_HOST_SALDIRGAN_RPC`, `SITE_HOST_YENI_API` |
+
+The demo sites need one domain per site on the same project (each `SITE_HOST_*` is that domain, without `https://`). No secret goes to Vercel: no keypair, no `RPC_URL`, no `FIREWALL_URL`, no Firecrawl or Supabase key.
+
 ## Security model and known limits
 
 **RootGate is designed to reduce these risks:**
@@ -174,7 +190,7 @@ No security tool makes an agent impossible to fool. RootGate narrows what a fool
 | `firewall/` | RootGate firewall (TypeScript, `@solana/kit`, Fastify): source registry, rule engine, transaction builder and inspector, HTTP API, devnet and demo scripts |
 | `demo-sites/` | Next.js demo sites, one hostname each: legitimate merchant, forum with hidden instructions, attacker's site, new merchant |
 | `agent/` | Scripted agent (no LLM) with `unprotected`, `protected` and `bypass` modes; knows only its own key |
-| `app/` | Owner panel (Next.js): vault state, pending approvals with wallet signing, signed instructions, decision log |
+| `app/` | Owner panel (Next.js): vault state, pending approvals with wallet signing, signed instructions, decision log; showcase mode for a recorded run (`app/public/demo-run.json`) |
 | `shared/` | Shared interface: Vault IDL (`vault.json`) and program info (`program.json`) |
 
 ## Hackathon
@@ -196,7 +212,8 @@ The starting point for hackathon work is the `hackathon-start` tag.
 - The panel shows "No firewall connection" with the last decisions marked as not live, instead of empty lists; firewall requests time out after 3 seconds.
 - `npm run demo -- --panel web --keep-alive`: approvals decided by a person on the panel, and servers kept up after the run. The agent's `--owner web` mode waits 2 minutes per approval.
 - The whole project (README, panel, firewall reasons, agent and demo output, demo sites) translated to English for the global hackathon.
-- Tests now: Vault 34, firewall 120, agent 11, panel 25.
+- Vercel showcase: `npm run demo -- --export <file>` records a run, and the panel's `NEXT_PUBLIC_MODE=showcase` shows it with live vault data and no firewall connection.
+- Tests now: Vault 34, firewall 126, agent 11, panel 30.
 
 ## Roadmap
 
