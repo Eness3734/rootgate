@@ -91,20 +91,29 @@ export interface DemoOptions {
   panel: PanelMode;
   /** Keep firewall + demo-sites running after the summary, until Ctrl+C. */
   keepAlive: boolean;
+  /** Write a public record of the run (decisions, approvals, summary, explorer links) to this file. */
+  exportPath?: string;
 }
 
-/** Parses `npm run demo -- [--panel terminal|web] [--keep-alive]`. Throws on anything else. */
+/** Parses `npm run demo -- [--panel terminal|web] [--keep-alive] [--export <file>]`. Throws on anything else. */
 export function parseDemoArgs(argv: string[]): DemoOptions {
   const { values } = parseArgs({
     args: argv,
-    options: { panel: { type: 'string', default: 'terminal' }, 'keep-alive': { type: 'boolean', default: false } },
+    options: {
+      panel: { type: 'string', default: 'terminal' },
+      'keep-alive': { type: 'boolean', default: false },
+      export: { type: 'string' },
+    },
     strict: true,
     allowPositionals: false,
   });
   if (values.panel !== 'terminal' && values.panel !== 'web') {
     throw new Error(`--panel must be terminal|web (got: ${values.panel})`);
   }
-  return { panel: values.panel, keepAlive: values['keep-alive'] };
+  if (values.export !== undefined && !/\.json$/i.test(values.export)) {
+    throw new Error(`--export needs a .json file path (got: ${values.export})`);
+  }
+  return { panel: values.panel, keepAlive: values['keep-alive'], ...(values.export ? { exportPath: values.export } : {}) };
 }
 
 /**

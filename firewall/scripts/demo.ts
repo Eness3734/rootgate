@@ -15,8 +15,8 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, openSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
 import { styleText } from 'node:util';
 import {
   appendTransactionMessageInstruction,
@@ -36,6 +36,7 @@ import { loadConfig, REPO_ROOT } from '../src/config.js';
 import { loadKeypairSigner } from '../src/keys.js';
 import { assertDevnet, createRpc } from '../src/rpc.js';
 import { loadEnv, ownerKeypairPath } from './common.js';
+import { assertNoSecrets, buildDemoRunExport, secretsToCheck } from './demo-export.js';
 import { assertPortsFree, checkPanel, parseDemoArgs, planTopUp, tail, waitForHealth } from './demo-lib.js';
 
 loadEnv();
@@ -130,7 +131,8 @@ const fwHealth = await waitForHealth({
 console.log(`  ready — demo-sites v${siteHealth.version} (pid ${siteHealth.pid}), firewall v${fwHealth.version} (pid ${fwHealth.pid})`);
 
 // --- the agent's hot wallet needs SOL for the unprotected run (owner tops it up) ---
-const vault = JSON.parse(readFileSync(resolve(REPO_ROOT, 'firewall/config/vault.json'), 'utf8')) as { agent: Address; treasury: Address };
+const vaultJson = JSON.parse(readFileSync(resolve(REPO_ROOT, 'firewall/config/vault.json'), 'utf8')) as Parameters<typeof buildDemoRunExport>[0]['vault'];
+const vault = vaultJson as typeof vaultJson & { agent: Address; treasury: Address };
 const NEED = 70_000_000n; // 0.07 SOL: 0.05 stolen in mode 1 + fees
 const owner = await loadKeypairSigner(ownerKeypairPath());
 const agentBalance = (await rpc.getBalance(vault.agent, { commitment: 'confirmed' }).send()).value;
@@ -240,6 +242,28 @@ console.log(styleText('bold', '\nDevnet transactions:'));
 for (const r of rows) for (const l of r.links) console.log(`  ${l.label}: ${styleText(['underline', 'cyan'], l.url)}`);
 const treasury = (await rpc.getBalance(vault.treasury, { commitment: 'confirmed' }).send()).value;
 console.log(styleText('gray', `\nVault treasury balance: ${formatSol(treasury)}`));
+
+// --export: a public record of this run for the panel's showcase mode. Whitelisted fields
+// only; no keys, no RPC URL, no page content.
+if (opts.exportPath) {
+  const out = resolve(process.env.INIT_CWD || process.cwd(), opts.exportPath);
+  const decisions = (await (await fetch(`${FIREWALL_URL}/decisions`)).json()) as unknown;
+  const record = buildDemoRunExport({
+    recordedAt: new Date(),
+    panel: opts.panel,
+    vault: vaultJson,
+    addressBook: JSON.parse(readFileSync(resolve(REPO_ROOT, 'firewall/config/address-book.json'), 'utf8')),
+    reports: rows,
+    labels: label,
+    decisions,
+    treasuryBalanceLamports: treasury,
+  });
+  const json = JSON.stringify(record, null, 2) + '\n';
+  assertNoSecrets(json, secretsToCheck(config.rpcUrl, [process.env.FIRECRAWL_API_KEY, process.env.SUPABASE_SERVICE_ROLE_KEY, process.env.SUPABASE_ANON_KEY]));
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, json);
+  console.log(styleText('gray', `Run exported to ${relative(process.cwd(), out)} (${record.decisions.length} decisions, ${record.transactions.length} transactions)`));
+}
 if (!opts.keepAlive) process.exit(0);
 
 // --keep-alive: the firewall's decision log lives in memory, so it stays visible on the

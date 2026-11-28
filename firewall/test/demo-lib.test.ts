@@ -90,6 +90,11 @@ describe('demo options', () => {
     expect(() => parseDemoArgs(['--panel', 'browser'])).toThrow("--panel must be terminal|web");
     expect(() => parseDemoArgs(['--keepalive'])).toThrow();
   });
+  it('accepts --export <file.json> and refuses other paths', () => {
+    expect(parseDemoArgs(['--export', '../app/public/demo-run.json'])).toEqual({ panel: 'terminal', keepAlive: false, exportPath: '../app/public/demo-run.json' });
+    expect(() => parseDemoArgs(['--export', 'run.txt'])).toThrow('--export needs a .json');
+    expect(() => parseDemoArgs(['--export'])).toThrow();
+  });
 });
 
 describe('checkPanel (--panel web)', () => {

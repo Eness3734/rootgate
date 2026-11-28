@@ -9,6 +9,7 @@ import type {
   PendingApprovalView,
   VaultMetadata,
 } from './types';
+import { isShowcase, loadShowcaseState, parseDemoRun, PUBLIC_DEVNET_RPC } from './showcase';
 import { decodeVaultConfigAccount, effectiveSpentToday } from './vault-decoder';
 
 export function findRepoRoot(cwd = process.cwd()): string {
@@ -150,6 +151,12 @@ export interface LoadPanelStateDeps {
 }
 
 export async function loadPanelState(deps: LoadPanelStateDeps = {}): Promise<PanelStateResponse> {
+  if (isShowcase()) {
+    // Bundled at build time, so no file outside app/ is needed on Vercel.
+    const run = parseDemoRun((await import('../public/demo-run.json')).default);
+    const reader = deps.rpcReader ?? createKitRpcReader(PUBLIC_DEVNET_RPC);
+    return loadShowcaseState(run, (meta) => fetchOnChainVaultState(meta, reader), deps.now ? deps.now() : new Date());
+  }
   const fwUrl = (deps.firewallUrl || firewallBaseUrl()).replace(/\/+$/, '');
   const fetchFn = deps.fetchImpl ?? fetch;
   const nowDate = deps.now ? deps.now() : new Date();
@@ -219,6 +226,9 @@ export interface UpstreamResult {
 
 /** POSTs to the firewall; a dead or hanging firewall becomes a clear 502, not "fetch failed". */
 async function postToFirewall(fetchFn: typeof fetch, fwUrl: string, path: string, payload: unknown): Promise<UpstreamResult> {
+  if (isShowcase()) {
+    return { status: 403, body: { error: 'This is a recorded demo run (showcase mode); approvals and instructions are disabled.' } };
+  }
   let res: Response;
   try {
     res = await fetchFn(`${fwUrl}${path}`, {

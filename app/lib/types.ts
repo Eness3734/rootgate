@@ -77,6 +77,9 @@ export interface DecisionView {
 
 /** Combined state returned by panel GET /api/state. */
 export interface PanelStateResponse {
+  /** `showcase` (NEXT_PUBLIC_MODE=showcase): a recorded run, no firewall connection, no approvals. */
+  mode?: 'live' | 'showcase';
+  showcase?: ShowcaseView;
   firewallOnline: boolean;
   /** Scheme + host of the firewall the panel talks to (FIREWALL_URL, default http://127.0.0.1:8787). */
   firewallUrl: string;
@@ -118,3 +121,40 @@ export function shortAddress(address: string, chars = 4): string {
 export function explorerUrl(kind: 'address' | 'tx', id: string): string {
   return `https://explorer.solana.com/${kind}/${id}?cluster=devnet`;
 }
+
+/** One approval request in a recorded demo run and what the owner did with it. */
+export interface RecordedApproval {
+  approvalId: string;
+  requestedAt: string;
+  rule: string;
+  reason: string;
+  intent: { to: string; amountLamports: string; sourceRef: string; note: string };
+  outcome: 'approved' | 'rejected' | 'undecided';
+  decidedAt?: string;
+}
+
+/** Public record of one `npm run demo -- --export` run (app/public/demo-run.json). */
+export interface DemoRun {
+  format: 'rootgate-demo-run/1';
+  recordedAt: string;
+  cluster: 'devnet';
+  panel: 'terminal' | 'web';
+  vault: Omit<VaultMetadata, 'cluster' | 'rpcUrl'>;
+  addressBook: AddressBookEntry[];
+  summary: {
+    mode: string;
+    label: string;
+    approvalsRequested: number;
+    approvalsGranted: number;
+    attacksAttempted: number;
+    attacksPassed: number;
+    legitPayments: number;
+  }[];
+  transactions: { mode: string; label: string; url: string }[];
+  decisions: DecisionView[];
+  approvals: RecordedApproval[];
+  treasuryBalanceLamports: string;
+}
+
+/** Showcase data sent to the browser along with the live vault state. */
+export type ShowcaseView = Pick<DemoRun, 'recordedAt' | 'summary' | 'transactions' | 'approvals'>;
