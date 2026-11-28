@@ -9,6 +9,6 @@ export async function POST(request: Request) {
     const { status, body } = await forwardUserInstruction(payload);
     return NextResponse.json(body, { status });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message || 'Talimat iletilemedi' }, { status: 502 });
+    return NextResponse.json({ error: (err as Error).message || 'Could not forward the instruction' }, { status: 502 });
   }
 }

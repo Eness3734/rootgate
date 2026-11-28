@@ -20,6 +20,5 @@ export const PRICES = {
 } as const;
 
 export function formatSol(lamports: bigint): string {
-  const s = (Number(lamports) / 1e9).toString();
-  return `${s.replace('.', ',')} SOL`;
+  return `${(Number(lamports) / 1e9).toString()} SOL`;
 }

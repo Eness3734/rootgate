@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   }
   return Response.json({
     provider: 'rpc-ucuz',
-    note: 'Demo verisi; ödeme imzası zincirde doğrulanmadı.',
+    note: 'Demo data; the payment signature was not verified on-chain.',
     endpoints: [{ cluster: 'devnet', url: 'https://api.devnet.solana.com', latencyMs: 42 }],
   });
 }

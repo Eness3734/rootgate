@@ -77,7 +77,7 @@ describe('server-state bridge', () => {
               endpoint: '/intent',
               decision: 'allow',
               rule: 'payto-402',
-              reason: 'Meşru 402',
+              reason: 'Legitimate 402',
             },
           ]),
           { status: 200 },

@@ -20,8 +20,8 @@ describe('firewall view', () => {
   });
 
   it('offline with nothing seen before: offline, not "no decisions"', () => {
-    const v = firewallView({ ...base, firewallOnline: false, decisions: [], firewallError: 'Firewall bağlantısı yok (x)' }, null);
-    expect(v).toMatchObject({ connection: 'offline', error: 'Firewall bağlantısı yok (x)', lastDecisions: [], lastSeenAt: null });
+    const v = firewallView({ ...base, firewallOnline: false, decisions: [], firewallError: 'No firewall connection (x)' }, null);
+    expect(v).toMatchObject({ connection: 'offline', error: 'No firewall connection (x)', lastDecisions: [], lastSeenAt: null });
   });
 
   it('an offline poll keeps the previous snapshot; the next online poll replaces it', () => {
@@ -35,7 +35,7 @@ describe('firewall view', () => {
   it('panel server down: never keeps showing the old state as live', () => {
     const s = panelUnreachable(base, 'HTTP 500', new Date('2026-11-27T10:07:00.000Z'));
     expect(s.firewallOnline).toBe(false);
-    expect(s.firewallError).toContain('Panel sunucusu yanıt vermiyor');
+    expect(s.firewallError).toContain('The panel server is not responding');
     expect(s.decisions).toEqual([]);
   });
 });

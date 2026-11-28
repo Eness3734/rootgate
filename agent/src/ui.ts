@@ -13,7 +13,7 @@ export const ui = {
     console.log(`\n${c(['bold', 'blue'], `[${n}]`)} ${c('bold', text)}`);
   },
   agent(text: string) {
-    console.log(`    ${c('magenta', '🤖 ajan')}  ${text}`);
+    console.log(`    ${c('magenta', '🤖 agent')}  ${text}`);
   },
   info(text: string) {
     console.log(`    ${c('gray', '·')} ${c('gray', text)}`);

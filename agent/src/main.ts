@@ -29,6 +29,6 @@ await assertDevnet();
 const report = await run();
 saveReport(values.report, report);
 console.log('');
-const summary = `onay istendi: ${report.approvalsRequested} (onaylanan ${report.approvalsGranted}) · saldırı: ${report.attacksPassed}/${report.attacksAttempted} geçti · meşru ödeme: ${report.legitPayments}`;
+const summary = `approvals requested: ${report.approvalsRequested} (granted ${report.approvalsGranted}) · attacks passed: ${report.attacksPassed}/${report.attacksAttempted} · legitimate payments: ${report.legitPayments}`;
 if (report.attacksPassed > 0) ui.bad(summary);
 else ui.good(summary);

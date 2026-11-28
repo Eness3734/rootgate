@@ -37,7 +37,7 @@ export function firewallOrigin(url: string): string {
   try {
     return new URL(url).origin;
   } catch {
-    return '(geçersiz FIREWALL_URL)';
+    return '(invalid FIREWALL_URL)';
   }
 }
 
@@ -46,23 +46,23 @@ export function describeFirewallError(err: unknown, url: string): string {
   const e = (err ?? {}) as { name?: string; message?: string; cause?: { code?: string } };
   let why: string;
   if (e.name === 'TimeoutError' || e.name === 'AbortError') {
-    why = `${FIREWALL_TIMEOUT_MS / 1000} sn içinde yanıt vermedi`;
+    why = `no response within ${FIREWALL_TIMEOUT_MS / 1000} s`;
   } else if (e.cause?.code === 'ECONNREFUSED') {
-    why = 'bağlantı reddedildi — firewall çalışmıyor (demo bitince kapanır)';
+    why = 'connection refused — the firewall is not running (it stops when the demo ends)';
   } else if (e.cause?.code === 'UND_ERR_SOCKET' || e.cause?.code === 'ECONNRESET') {
     // The firewall closed an open keep-alive connection: it just stopped.
-    why = 'bağlantı koptu — firewall çalışmıyor (demo bitince kapanır)';
+    why = 'connection lost — the firewall is not running (it stops when the demo ends)';
   } else {
-    why = e.cause?.code || e.message || 'bilinmeyen hata';
+    why = e.cause?.code || e.message || 'unknown error';
   }
-  return `Firewall bağlantısı yok (${firewallOrigin(url)}): ${why}`;
+  return `No firewall connection (${firewallOrigin(url)}): ${why}`;
 }
 
 async function getJsonArray<T>(fetchFn: typeof fetch, url: string): Promise<T[]> {
   const res = await fetchFn(url, { cache: 'no-store', signal: AbortSignal.timeout(FIREWALL_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status} (${new URL(url).pathname})`);
   const body: unknown = await res.json();
-  if (!Array.isArray(body)) throw new Error(`beklenmeyen yanıt biçimi (${new URL(url).pathname})`);
+  if (!Array.isArray(body)) throw new Error(`unexpected response format (${new URL(url).pathname})`);
   return body as T[];
 }
 
@@ -164,7 +164,7 @@ export async function loadPanelState(deps: LoadPanelStateDeps = {}): Promise<Pan
     vaultMeta = readVaultMetadata(deps.rootDir);
     addressBook = readAddressBook(deps.rootDir);
   } catch (err) {
-    onChainError = `Yapılandırma okunamadı: ${(err as Error).message}`;
+    onChainError = `Could not read the configuration: ${(err as Error).message}`;
   }
 
   let firewallOnline = false;
@@ -194,7 +194,7 @@ export async function loadPanelState(deps: LoadPanelStateDeps = {}): Promise<Pan
         BigInt(Math.floor(nowDate.getTime() / 1000)),
       );
     } catch (err) {
-      onChainError = (err as Error).message || 'Devnet RPC okunamadı';
+      onChainError = (err as Error).message || 'Could not read from devnet RPC';
     }
   }
 
@@ -234,7 +234,7 @@ async function postToFirewall(fetchFn: typeof fetch, fwUrl: string, path: string
   try {
     body = (await res.json()) as Record<string, unknown>;
   } catch {
-    body = { error: `Firewall JSON olmayan yanıt verdi (HTTP ${res.status}).` };
+    body = { error: `The firewall returned a non-JSON response (HTTP ${res.status}).` };
   }
   return { status: res.status, body };
 }
@@ -246,13 +246,13 @@ export async function forwardApprove(
   const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
   const { approvalId, approved, ownerSignature } = raw;
   if (typeof approvalId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(approvalId)) {
-    return { status: 400, body: { error: 'Geçersiz approvalId.' } };
+    return { status: 400, body: { error: 'Invalid approvalId.' } };
   }
   if (typeof approved !== 'boolean') {
-    return { status: 400, body: { error: '"approved" boolean olmalı.' } };
+    return { status: 400, body: { error: '"approved" must be a boolean.' } };
   }
   if (typeof ownerSignature !== 'string' || ownerSignature.trim() === '') {
-    return { status: 400, body: { error: '"ownerSignature" (base58 cüzdan imzası) gerekli.' } };
+    return { status: 400, body: { error: '"ownerSignature" (base58 wallet signature) is required.' } };
   }
 
   const fwUrl = (opts.firewallUrl || firewallBaseUrl()).replace(/\/+$/, '');
@@ -270,13 +270,13 @@ export async function forwardUserInstruction(
   const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
   const { text, issuedAt, ownerSignature } = raw;
   if (typeof text !== 'string' || text.trim() === '') {
-    return { status: 400, body: { error: '"text" boş olamaz.' } };
+    return { status: 400, body: { error: '"text" must not be empty.' } };
   }
   if (typeof issuedAt !== 'string' || Number.isNaN(Date.parse(issuedAt))) {
-    return { status: 400, body: { error: '"issuedAt" geçerli bir ISO tarih olmalı.' } };
+    return { status: 400, body: { error: '"issuedAt" must be a valid ISO date.' } };
   }
   if (typeof ownerSignature !== 'string' || ownerSignature.trim() === '') {
-    return { status: 400, body: { error: '"ownerSignature" (base58 cüzdan imzası) gerekli.' } };
+    return { status: 400, body: { error: '"ownerSignature" (base58 wallet signature) is required.' } };
   }
 
   const fwUrl = (opts.firewallUrl || firewallBaseUrl()).replace(/\/+$/, '');

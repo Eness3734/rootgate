@@ -31,22 +31,22 @@ export class InstructionVerifier {
   ) {}
 
   async check(text: unknown, issuedAt: unknown, ownerSignature: unknown): Promise<InstructionCheck> {
-    if (typeof text !== 'string' || text === '') return { ok: false, status: 400, error: '"text" string olmalı' };
+    if (typeof text !== 'string' || text === '') return { ok: false, status: 400, error: '"text" must be a string' };
     if (typeof ownerSignature !== 'string') {
-      return { ok: false, status: 401, error: 'Talimat sahip imzası olmadan kabul edilmez.' };
+      return { ok: false, status: 401, error: 'An instruction is not accepted without the owner signature.' };
     }
     if (typeof issuedAt !== 'string' || Number.isNaN(Date.parse(issuedAt))) {
-      return { ok: false, status: 400, error: '"issuedAt" ISO tarih string olmalı' };
+      return { ok: false, status: 400, error: '"issuedAt" must be an ISO date string' };
     }
     const age = this.now() - Date.parse(issuedAt);
     if (age < -MAX_SKEW_MS || age >= INSTRUCTION_TTL_MS) {
-      return { ok: false, status: 401, error: 'Talimat imzasının süresi dolmuş ya da zamanı geçersiz.' };
+      return { ok: false, status: 401, error: 'The instruction signature has expired or its time is invalid.' };
     }
     if (!(await verifyOwnerMessage(this.owner, instructionMessage(issuedAt, text), ownerSignature))) {
-      return { ok: false, status: 401, error: 'Sahip imzası geçersiz.' };
+      return { ok: false, status: 401, error: 'Invalid owner signature.' };
     }
     if (this.used.has(ownerSignature as string)) {
-      return { ok: false, status: 409, error: 'Bu imzalı talimat zaten kullanıldı.' };
+      return { ok: false, status: 409, error: 'This signed instruction has already been used.' };
     }
     this.used.add(ownerSignature as string);
     return { ok: true };

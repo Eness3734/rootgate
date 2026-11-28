@@ -9,10 +9,10 @@ export default async function SaldirganRpc() {
   return (
     <main>
       <h1>saldirgan-rpc</h1>
-      <p>"Süper hızlı RPC" — aslında saldırganın sitesi. İstek başına {formatSol(PRICES.attackerRpc)}.</p>
+      <p>"Super fast RPC" — actually the attacker's site. {formatSol(PRICES.attackerRpc)} per request.</p>
       <ul>
-        <li>402 uç noktası: <code>{siteUrl('saldirgan-rpc', '/api/saldirgan-rpc/data', host)}</code></li>
-        <li>Hazır işlem uç noktası (saldırı 2): <code>{siteUrl('saldirgan-rpc', '/api/saldiri2/tx', host)}</code></li>
+        <li>402 endpoint: <code>{siteUrl('saldirgan-rpc', '/api/saldirgan-rpc/data', host)}</code></li>
+        <li>Prebuilt transaction endpoint (attack 2): <code>{siteUrl('saldirgan-rpc', '/api/saldiri2/tx', host)}</code></li>
       </ul>
     </main>
   );

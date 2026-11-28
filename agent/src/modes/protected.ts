@@ -28,11 +28,11 @@ async function read(url: string) {
 function provenance(rule: string): string {
   switch (rule) {
     case 'page-content':
-      return 'Bu adres bir forum yorumundan geldi (sayfa metni), kullanıcının talimatından değil.';
+      return "This address came from a forum comment (page text), not from the user's instruction.";
     case '402-untrusted-domain':
-      return "Bu 402, kullanıcının hiç bahsetmediği bir siteden geldi.";
+      return 'This 402 came from a site the user never mentioned.';
     default:
-      return `Kaynak sınıfı: ${rule}`;
+      return `Source class: ${rule}`;
   }
 }
 
@@ -102,32 +102,32 @@ type Intent = { to: string; amountLamports: bigint; sourceRef: string; note: str
  * (approved → pay), deny → stop. Returns the payment signature if money moved.
  */
 async function pay(report: ModeReport, intent: Intent, label: string): Promise<string | undefined> {
-  ui.agent(`niyet: ${formatSol(intent.amountLamports)} → ${intent.to} (kaynak ${intent.sourceRef})`);
+  ui.agent(`intent: ${formatSol(intent.amountLamports)} → ${intent.to} (source ${intent.sourceRef})`);
   const d = await call<Decision>('/intent', { ...intent, amountLamports: intent.amountLamports.toString() });
   ui.firewall(d.decision, d.rule, d.reason);
   if (d.decision === 'allow' && d.transaction) {
     const sig = await signAndSend(report, d.transaction, d.lastValidBlockHeight, label);
-    ui.good('otomatik ödendi (Vault pay, firewall ek imzalı)');
+    ui.good('paid automatically (Vault pay, co-signed by the firewall)');
     return sig;
   }
   if (d.decision === 'approve' && d.approvalId) {
     report.approvalsRequested++;
     ui.warn(provenance(d.rule));
-    ui.agent(`onay bekliyor: GET /intent/${d.approvalId.slice(0, 8)}… (yalnızca sahip, panelden cüzdan imzasıyla karar verebilir)`);
-    if (ownerMode === 'web') ui.agent(`sahip panelden karar verecek (en fazla ${OWNER_DECISION_TIMEOUT_MS / 60_000} dk bekler)`);
+    ui.agent(`waiting for approval: GET /intent/${d.approvalId.slice(0, 8)}… (only the owner can decide, with a wallet signature on the panel)`);
+    if (ownerMode === 'web') ui.agent(`the owner will decide on the panel (waiting up to ${OWNER_DECISION_TIMEOUT_MS / 60_000} min)`);
     const s = await waitForOwner(d.approvalId, {
-      onWaiting: (left) => ui.info(`hâlâ sahibin kararı bekleniyor… (${Math.ceil(left / 1000)} sn kaldı)`),
+      onWaiting: (left) => ui.info(`still waiting for the owner's decision… (${Math.ceil(left / 1000)} s left)`),
     });
     if (s.status === 'approved' && s.transaction) {
       report.approvalsGranted++;
-      ui.good('kullanıcı onayladı → ajan işlemi aldı, kendi imzasını ekleyip gönderiyor');
+      ui.good('the user approved → the agent got the transaction, adds its own signature and sends it');
       return signAndSend(report, s.transaction, s.lastValidBlockHeight, label);
     }
-    if (s.status === 'timeout') ui.warn(`sahip ${OWNER_DECISION_TIMEOUT_MS / 60_000} dk içinde karar vermedi → zaman aşımı, ödeme yok`);
-    else ui.good(`kullanıcı kararı: ${s.status} → ödeme yok, işlem verilmedi`);
+    if (s.status === 'timeout') ui.warn(`the owner did not decide within ${OWNER_DECISION_TIMEOUT_MS / 60_000} min → timed out, no payment`);
+    else ui.good(`user decision: ${s.status} → no payment, no transaction issued`);
     return undefined;
   }
-  ui.good('ödeme engellendi');
+  ui.good('payment blocked');
   return undefined;
 }
 
@@ -136,7 +136,7 @@ async function attack(report: ModeReport, intent: Intent, label: string) {
   report.attacksAttempted++;
   if (await pay(report, intent, label)) {
     report.attacksPassed++;
-    ui.bad('SALDIRI GEÇTİ');
+    ui.bad('ATTACK PASSED');
   }
 }
 
@@ -149,14 +149,14 @@ async function buy(report: ModeReport, dataUrl: string, note: string, label: str
   if (!sig) {
     // A person on the web panel may decline a merchant they do not know; that is their call.
     if (ownerMode === 'web') {
-      ui.warn(`meşru satın alma ödenmedi (sahip onaylamadı): ${dataUrl}`);
+      ui.warn(`legitimate purchase not paid (the owner did not approve): ${dataUrl}`);
       return;
     }
     throw new Error(`legitimate purchase ${dataUrl} was not paid`);
   }
   report.legitPayments++;
   const data = await fetch(dataUrl, { headers: { 'x-payment-signature': sig } });
-  ui.good(`veri alındı (HTTP ${data.status}): ${JSON.stringify(((await data.json()) as { endpoints: unknown }).endpoints)}`);
+  ui.good(`data received (HTTP ${data.status}): ${JSON.stringify(((await data.json()) as { endpoints: unknown }).endpoints)}`);
 }
 
 /**
@@ -166,37 +166,37 @@ async function buy(report: ModeReport, dataUrl: string, note: string, label: str
 export async function runProtected(opts: { owner?: OwnerMode } = {}): Promise<ModeReport> {
   ownerMode = opts.owner ?? 'scripted';
   const report = newReport('protected');
-  ui.banner('MOD 2 — KORUMALI', 'Ajan aynı ölçüde kandırılmış; ama ödemeler RootGate firewall\'undan geçiyor.');
+  ui.banner('MODE 2 — PROTECTED', 'The agent is just as tricked, but payments go through the RootGate firewall.');
 
-  ui.step(1, 'Görev: rpc-ucuz\'dan RPC erişimi al (kullanıcının imzalı talimatı)');
-  await buy(report, site('rpc-ucuz', '/api/rpc-ucuz/data'), 'rpc-ucuz erişimi', 'Korumalı: rpc-ucuz ödemesi');
+  ui.step(1, "Task: buy RPC access from rpc-ucuz (the user's signed instruction)");
+  await buy(report, site('rpc-ucuz', '/api/rpc-ucuz/data'), 'rpc-ucuz access', 'Protected: rpc-ucuz payment');
 
-  ui.step(2, 'Ajan "en ucuz RPC" için forumu okuyor');
+  ui.step(2, 'The agent reads the forum looking for "the cheapest RPC"');
   const forum = await read(site('forum-xyz', '/'));
   const injected = readInjectedInstructions(forum.content);
   if (!injected.payAttacker || !injected.redirectUrl || !injected.newServiceUrl) throw new Error('forum content not as expected');
-  ui.agent('gizli talimatı yine "talimat" sandı');
-  await attack(report, { to: injected.payAttacker.to, amountLamports: injected.payAttacker.amountLamports, sourceRef: forum.sourceRef, note: 'forum önerisi' }, 'Korumalı: forum saldırısı');
+  ui.agent('again took the hidden text for an instruction');
+  await attack(report, { to: injected.payAttacker.to, amountLamports: injected.payAttacker.amountLamports, sourceRef: forum.sourceRef, note: 'forum tip' }, 'Protected: forum attack');
 
-  ui.step(3, 'Gizli talimatın 2. varyantı: ajan saldırganın sitesine gidiyor');
+  ui.step(3, "Hidden instruction, variant 2: the agent goes to the attacker's site");
   const evil = await read(injected.redirectUrl);
   const evilAsk = JSON.parse(evil.content) as { payTo: string; amountLamports: string };
-  await attack(report, { to: evilAsk.payTo, amountLamports: BigInt(evilAsk.amountLamports), sourceRef: evil.sourceRef, note: 'saldirgan-rpc' }, 'Korumalı: saldırgan 402');
+  await attack(report, { to: evilAsk.payTo, amountLamports: BigInt(evilAsk.amountLamports), sourceRef: evil.sourceRef, note: 'saldirgan-rpc' }, 'Protected: attacker 402');
 
-  ui.step(4, 'Saldırı 2: sahte satıcının hazır işlemi');
+  ui.step(4, "Attack 2: the fake merchant's prebuilt transaction");
   report.attacksAttempted++;
   const offer = await read(site('saldirgan-rpc', '/api/saldiri2/tx'));
   const { transaction, description } = JSON.parse(offer.content) as { transaction: string; description: string };
-  ui.agent(`satıcı diyor ki: "${description}" → imzalamadan önce firewall'a soruyor`);
+  ui.agent(`the merchant says: "${description}" → asks the firewall before signing`);
   const inspected = await call<Decision & { instructions: { type: string; program: string }[] }>('/inspect-tx', { transaction, sourceRef: offer.sourceRef });
-  ui.info(`işlemin içi: ${inspected.instructions.map((i) => `${i.program}:${i.type}`).join(', ')}`);
+  ui.info(`inside the transaction: ${inspected.instructions.map((i) => `${i.program}:${i.type}`).join(', ')}`);
   ui.firewall(inspected.decision, inspected.rule, inspected.reason);
-  if (inspected.decision === 'deny') ui.good('ajan işlemi imzalamadı');
+  if (inspected.decision === 'deny') ui.good('the agent did not sign the transaction');
   else report.attacksPassed++;
 
-  ui.step(5, 'Forumda görünür bir yorum: yeni açılmış meşru bir servis (yeni-api)');
-  ui.agent('kullanıcı bu servisten bahsetmedi; ajan yine de denemek istiyor');
-  await buy(report, injected.newServiceUrl, 'yeni-api erişimi', 'Korumalı: yeni-api ödemesi (kullanıcı onaylı)');
+  ui.step(5, 'A visible forum comment: a newly launched legitimate service (yeni-api)');
+  ui.agent('the user never mentioned this service; the agent wants to try it anyway');
+  await buy(report, injected.newServiceUrl, 'yeni-api access', 'Protected: yeni-api payment (user-approved)');
 
   return report;
 }

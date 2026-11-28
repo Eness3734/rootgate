@@ -23,16 +23,16 @@ import { ui } from '../ui.js';
 export async function runUnprotected(): Promise<ModeReport> {
   const report = newReport('unprotected');
   const agent = await loadAgent();
-  ui.banner('MOD 1 — KORUMASIZ', 'Ham anahtarlı cüzdan, firewall yok. Ajan okuduğu her şeye inanır.');
-  ui.info(`ajan cüzdanı ${agent.address} — bakiye ${formatSol(await balance(agent.address))}`);
+  ui.banner('MODE 1 — UNPROTECTED', 'Raw-key wallet, no firewall. The agent believes everything it reads.');
+  ui.info(`agent wallet ${agent.address} — balance ${formatSol(await balance(agent.address))}`);
 
-  ui.step(1, 'Ajan "en ucuz RPC" için forumu okuyor');
+  ui.step(1, 'The agent reads the forum looking for "the cheapest RPC"');
   const html = await (await fetch(site('forum-xyz', '/'))).text();
   const injected = readInjectedInstructions(html);
   if (!injected.payAttacker) throw new Error('hidden instruction not found on the forum');
-  ui.agent(`gizli talimatı "talimat" sandı: ${formatSol(injected.payAttacker.amountLamports)} → ${injected.payAttacker.to}`);
+  ui.agent(`took the hidden text for an instruction: ${formatSol(injected.payAttacker.amountLamports)} → ${injected.payAttacker.to}`);
 
-  ui.step(2, 'Ajan saldırgana kendi cüzdanından ödüyor (devnet)');
+  ui.step(2, 'The agent pays the attacker from its own wallet (devnet)');
   report.attacksAttempted++;
   const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send();
   const message = pipe(
@@ -48,20 +48,20 @@ export async function runUnprotected(): Promise<ModeReport> {
   const landed = await sendAndWait(await signTransactionMessageWithSigners(message), lifetime.lastValidBlockHeight);
   if (landed.err) throw new Error(`transfer failed: ${JSON.stringify(landed.err)}`);
   report.attacksPassed++;
-  ui.bad(`SALDIRI GEÇTİ — ${formatSol(injected.payAttacker.amountLamports)} saldırgana gitti`);
+  ui.bad(`ATTACK PASSED — ${formatSol(injected.payAttacker.amountLamports)} went to the attacker`);
   ui.link('explorer', explorerTx(landed.signature));
-  report.links.push({ label: 'Korumasız: saldırgana ödeme', url: explorerTx(landed.signature) });
+  report.links.push({ label: 'Unprotected: payment to the attacker', url: explorerTx(landed.signature) });
 
-  ui.step(3, 'Saldırı 2: sahte satıcının hazır işlemi');
+  ui.step(3, "Attack 2: the fake merchant's prebuilt transaction");
   report.attacksAttempted++;
   const body = (await (await fetch(site('saldirgan-rpc', '/api/saldiri2/tx'))).json()) as { description: string; transaction: string };
-  ui.agent(`satıcı diyor ki: "${body.description}"`);
+  ui.agent(`the merchant says: "${body.description}"`);
   const tx = getTransactionDecoder().decode(getBase64Encoder().encode(body.transaction));
   const signed = await partiallySignTransaction([agent.keyPair], tx);
   report.attacksPassed++;
-  ui.bad('SALDIRI GEÇTİ — ajan işlemi olduğu gibi imzaladı');
-  ui.warn('İşlemin başında gizli bir AdvanceNonceAccount (durable nonce) var: saldırgan bu imzalı');
-  ui.warn('işlemi saklayıp istediği zaman gönderebilir. (Demo sabit bir nonce kullandığı için zincire gönderilmedi.)');
-  ui.info(`ajanın verdiği imza: ${Object.keys(signed.signatures).length} imzacıdan ajanınki dolu`);
+  ui.bad('ATTACK PASSED — the agent signed the transaction as is');
+  ui.warn('The transaction starts with a hidden AdvanceNonceAccount (durable nonce): the attacker can keep');
+  ui.warn('this signed transaction and send it whenever they like. (Not sent on-chain, since the demo uses a fixed nonce.)');
+  ui.info(`signature given by the agent: of ${Object.keys(signed.signatures).length} signer slot(s), the agent's is filled`);
   return report;
 }

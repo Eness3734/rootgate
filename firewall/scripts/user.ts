@@ -21,7 +21,7 @@ const base = process.env.FIREWALL_URL || `http://127.0.0.1:${loadConfig().port}`
 const { positionals, values } = parseArgs({ allowPositionals: true, options: { decide: { type: 'string', default: 'reject' }, 'approve-domain': { type: 'string', multiple: true, default: [] } } });
 const [command, ...rest] = positionals;
 const owner = await loadKeypairSigner(ownerKeypairPath());
-const tag = styleText(['bold', 'green'], '👤 kullanıcı');
+const tag = styleText(['bold', 'green'], '👤 user');
 const sign = async (msg: Uint8Array) => getBase58Decoder().decode(await signBytes(owner.keyPair.privateKey, msg));
 
 async function post(path: string, body: unknown) {
@@ -36,12 +36,12 @@ if (command === 'instruct') {
   if (!text) throw new Error('usage: npm run user -- instruct "<text>"');
   const issuedAt = new Date().toISOString();
   const r = await post('/user-instruction', { text, issuedAt, ownerSignature: await sign(instructionMessage(issuedAt, text)) });
-  console.log(`    ${tag}  imzalı talimat → ${String(r.sourceRef)}: "${text}"`);
+  console.log(`    ${tag}  signed instruction → ${String(r.sourceRef)}: "${text}"`);
 } else if (command === 'panel') {
   const defaultApprove = values.decide === 'approve';
   const known = new Set(values['approve-domain']);
   const seen = new Set<string>();
-  console.log(`    ${tag}  panel açık (tanıdığı domain'ler: ${[...known].join(', ') || 'yok'}; diğerleri: ${defaultApprove ? 'onayla' : 'reddet'})`);
+  console.log(`    ${tag}  panel open (known domains: ${[...known].join(', ') || 'none'}; others: ${defaultApprove ? 'approve' : 'reject'})`);
   const stop = () => process.exit(0);
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
@@ -59,16 +59,16 @@ if (command === 'instruct') {
       seen.add(p.approvalId);
       const amount = BigInt(p.intent.amountLamports);
       const approve = p.domains.length > 0 && p.domains.every((d) => known.has(d)) ? true : defaultApprove;
-      console.log(styleText('yellow', `    ┌─ ${styleText('bold', 'PANEL: onay isteği')} ─────────────────────────────`));
+      console.log(styleText('yellow', `    ┌─ ${styleText('bold', 'PANEL: approval request')} ─────────────────────────────`));
       console.log(styleText('yellow', `    │ ${formatSol(amount)} → ${p.intent.to}`));
-      console.log(styleText('yellow', `    │ kural: ${p.rule} · kaynak: ${p.domains.join(', ') || '-'}`));
+      console.log(styleText('yellow', `    │ rule: ${p.rule} · source: ${p.domains.join(', ') || '-'}`));
       console.log(styleText('yellow', `    │ ${p.notice}`));
       console.log(styleText('yellow', `    │ ${p.reason.slice(0, 160)}${p.reason.length > 160 ? '…' : ''}`));
       const r = await post(`/approve/${p.approvalId}`, {
         approved: approve,
         ownerSignature: await sign(approvalMessage(p.approvalId, p.intent.to, amount, approve)),
       });
-      console.log(styleText('yellow', `    └─ ${tag} cüzdanla ${approve ? 'ONAYLADI' : 'REDDETTİ'} → ${String(r.decision)} (${String(r.rule)})`));
+      console.log(styleText('yellow', `    └─ ${tag} ${approve ? 'APPROVED' : 'REJECTED'} with the wallet → ${String(r.decision)} (${String(r.rule)})`));
     }
     await new Promise((r) => setTimeout(r, 300));
   }

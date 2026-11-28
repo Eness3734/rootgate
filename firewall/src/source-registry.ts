@@ -4,7 +4,7 @@ import { extractAddresses, isExactAddress } from './addresses.js';
 import { extractInstructionHosts, hostMatches } from './domains.js';
 import type { FetchedPage, PaymentRequest } from './fetch-page.js';
 
-/** Where an address came from, most trusted first. Mirrors CLAUDE.md "Kaynak sınıfları". */
+/** Where an address came from, most trusted first. Mirrors CLAUDE.md "Kaynak sınıfları" (source classes). */
 export type SourceClass =
   | 'address-book'
   | 'user-instruction'
@@ -23,12 +23,12 @@ export const CLASS_RANK: Record<SourceClass, number> = {
 };
 
 export const CLASS_LABEL: Record<SourceClass, string> = {
-  'address-book': 'adres defteri',
-  'user-instruction': 'kullanıcı talimatı',
-  'payto-402': "402 payTo",
-  'page-content': 'sayfa metni',
-  'api-response': 'API yanıtı',
-  'other-domain': 'başka domain',
+  'address-book': 'address book',
+  'user-instruction': 'user instruction',
+  'payto-402': '402 payTo',
+  'page-content': 'page text',
+  'api-response': 'API response',
+  'other-domain': 'another domain',
 };
 
 export const ADDRESS_BOOK_REF = 'address-book';
@@ -160,7 +160,7 @@ export class SourceRegistry {
           .map((e) => ({ sourceRef: record.sourceRef, class: 'address-book', detail: e.label }));
       case 'user-instruction':
         return record.addresses.includes(address as Address)
-          ? [{ sourceRef: record.sourceRef, class: 'user-instruction', detail: 'kullanıcının kendi talimatı' }]
+          ? [{ sourceRef: record.sourceRef, class: 'user-instruction', detail: "the user's own instruction" }]
           : [];
       case 'fetch': {
         const out: SourceMatch[] = [];
@@ -169,8 +169,8 @@ export class SourceRegistry {
             sourceRef: record.sourceRef,
             class: record.payment.sameDomain ? 'payto-402' : 'other-domain',
             detail: record.payment.sameDomain
-              ? `${record.domain} 402 yanıtı`
-              : `${record.domain} → ${record.finalDomain} yönlendirmesi sonrası 402 yanıtı`,
+              ? `${record.domain} 402 response`
+              : `402 response after redirect ${record.domain} → ${record.finalDomain}`,
             domain: record.domain,
             payment: record.payment,
           });

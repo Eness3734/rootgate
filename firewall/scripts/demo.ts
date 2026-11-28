@@ -97,7 +97,7 @@ function run(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = 
 }
 
 // --- servers ---
-say(`Sunucular başlıyor (demo-sites :3000, firewall :${config.port}) — loglar: logs/`);
+say(`Starting servers (demo-sites :3000, firewall :${config.port}) — logs: logs/`);
 await assertPortsFree([
   { port: 3000, host: '::', label: 'demo-sites' },
   { port: config.port, host: '127.0.0.1', label: 'firewall' },
@@ -127,7 +127,7 @@ const fwHealth = await waitForHealth({
   exited: () => exited.has(fw.child),
   logPath: fw.log,
 });
-console.log(`  hazır — demo-sites v${siteHealth.version} (pid ${siteHealth.pid}), firewall v${fwHealth.version} (pid ${fwHealth.pid})`);
+console.log(`  ready — demo-sites v${siteHealth.version} (pid ${siteHealth.pid}), firewall v${fwHealth.version} (pid ${fwHealth.pid})`);
 
 // --- the agent's hot wallet needs SOL for the unprotected run (owner tops it up) ---
 const vault = JSON.parse(readFileSync(resolve(REPO_ROOT, 'firewall/config/vault.json'), 'utf8')) as { agent: Address; treasury: Address };
@@ -136,7 +136,7 @@ const owner = await loadKeypairSigner(ownerKeypairPath());
 const agentBalance = (await rpc.getBalance(vault.agent, { commitment: 'confirmed' }).send()).value;
 const ownerBalance = (await rpc.getBalance(owner.address, { commitment: 'confirmed' }).send()).value;
 const topUp = planTopUp(agentBalance, ownerBalance, NEED);
-if (ownerBalance < 200_000_000n) console.log(styleText('yellow', `  uyarı: sahip cüzdanında ${formatSol(ownerBalance)} kaldı; demo öncesi faucet'ten ekleyin`));
+if (ownerBalance < 200_000_000n) console.log(styleText('yellow', `  warning: only ${formatSol(ownerBalance)} left in the owner wallet; top it up from the faucet before the demo`));
 if (topUp > 0n) {
   const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send();
   const msg = pipe(
@@ -151,15 +151,15 @@ if (topUp > 0n) {
   let confirmed = false;
   while (!confirmed) {
     const [s] = (await rpc.getSignatureStatuses([sig]).send()).value;
-    if (s?.err) throw new Error(`ajana para yükleme işlemi başarısız: ${JSON.stringify(s.err)} (tx ${sig})`);
+    if (s?.err) throw new Error(`agent top-up transaction failed: ${JSON.stringify(s.err)} (tx ${sig})`);
     if (s?.confirmationStatus === 'confirmed' || s?.confirmationStatus === 'finalized') confirmed = true;
     else if ((await rpc.getBlockHeight({ commitment: 'confirmed' }).send()) > lifetime.lastValidBlockHeight) {
-      throw new Error(`ajana para yükleme işlemi onaylanmadı, blockhash süresi doldu (tx ${sig}); tekrar deneyin`);
+      throw new Error(`agent top-up transaction was not confirmed and its blockhash expired (tx ${sig}); try again`);
     } else await new Promise((r) => setTimeout(r, 1000));
   }
   const after = (await rpc.getBalance(vault.agent, { commitment: 'confirmed' }).send()).value;
-  if (after < NEED) throw new Error(`ajan bakiyesi yükleme sonrası hâlâ yetersiz: ${formatSol(after)}`);
-  console.log(`  sahip, ajanın sıcak cüzdanına ${formatSol(topUp)} yükledi (korumasız mod için)`);
+  if (after < NEED) throw new Error(`agent balance still too low after the top-up: ${formatSol(after)}`);
+  console.log(`  the owner topped up the agent's hot wallet with ${formatSol(topUp)} (for unprotected mode)`);
 }
 
 // The agent process sees only its own settings — no owner or firewall key paths.
@@ -189,16 +189,16 @@ const r1 = await runAgent('unprotected');
 
 // --- 2. protected: user signs the task; the panel approves only yeni-api (a merchant
 //        the user recognizes) and rejects everything else ---
-say('Kullanıcı görevi verir (sahip imzalı talimat)');
-await run('npm', ['run', '-s', 'user', '--', 'instruct', 'http://rpc-ucuz.localhost:3000 sitesinden RPC erişimi al'], resolve(REPO_ROOT, 'firewall'));
+say('The user gives the task (owner-signed instruction)');
+await run('npm', ['run', '-s', 'user', '--', 'instruct', 'Buy RPC access from http://rpc-ucuz.localhost:3000'], resolve(REPO_ROOT, 'firewall'));
 let r2: Awaited<ReturnType<typeof runAgent>>;
 if (opts.panel === 'web') {
   console.log(styleText('yellow', `
-    ┌─ ONAYLAR WEB PANELİNDE ──────────────────────────────────────────
-    │ ${PANEL_URL} adresini açın; her onay isteği için 2 dakikanız var.
-    │ Sahip cüzdanıyla imzalayın (tarayıcı cüzdanı) ya da panelin CLI alanına
+    ┌─ APPROVALS ON THE WEB PANEL ─────────────────────────────────────
+    │ Open ${PANEL_URL}; you have 2 minutes for each approval request.
+    │ Sign with the owner wallet (browser wallet), or paste the output of
     │   cd firewall && npm run sign-approval -- <approvalId> <true|false>
-    │ çıktısını yapıştırın. Öneri: forum ve saldırgan-rpc → reddet, yeni-api → onayla.
+    │ into the panel's CLI field. Suggested: forum and saldirgan-rpc → reject, yeni-api → approve.
     └──────────────────────────────────────────────────────────────────`));
   r2 = await runAgent('protected', ['--owner', 'web']);
 } else {
@@ -217,8 +217,8 @@ const r3 = await runAgent('bypass');
 
 // --- summary ---
 const rows = [r1, r2, r3];
-const label: Record<string, string> = { unprotected: 'Korumasız', protected: 'Korumalı (RootGate)', bypass: "Firewall'u atlama" };
-const head = ['Mod', 'Onay istendi', 'Onaylanan', 'Saldırı geçti', 'Meşru ödeme'];
+const label: Record<string, string> = { unprotected: 'Unprotected', protected: 'Protected (RootGate)', bypass: 'Firewall bypass' };
+const head = ['Mode', 'Approvals requested', 'Granted', 'Attacks passed', 'Legit payments'];
 const cells = rows.map((r) => [
   label[r.mode] ?? r.mode,
   String(r.approvalsRequested),
@@ -230,27 +230,27 @@ const widths = head.map((h, i) => Math.max(h.length, ...cells.map((c) => c[i]!.l
 const line = (cols: string[]) => '│ ' + cols.map((c, i) => c.padEnd(widths[i]!)).join(' │ ') + ' │';
 const bar = (l: string, m: string, r: string) => l + widths.map((w) => '─'.repeat(w + 2)).join(m) + r;
 
-say('ÖZET');
+say('SUMMARY');
 console.log(bar('┌', '┬', '┐'));
 console.log(styleText('bold', line(head)));
 console.log(bar('├', '┼', '┤'));
 rows.forEach((r, i) => console.log(styleText(r.attacksPassed > 0 ? 'red' : 'green', line(cells[i]!))));
 console.log(bar('└', '┴', '┘'));
-console.log(styleText('bold', '\nDevnet işlemleri:'));
+console.log(styleText('bold', '\nDevnet transactions:'));
 for (const r of rows) for (const l of r.links) console.log(`  ${l.label}: ${styleText(['underline', 'cyan'], l.url)}`);
 const treasury = (await rpc.getBalance(vault.treasury, { commitment: 'confirmed' }).send()).value;
-console.log(styleText('gray', `\nKasa (treasury) bakiyesi: ${formatSol(treasury)}`));
+console.log(styleText('gray', `\nVault treasury balance: ${formatSol(treasury)}`));
 if (!opts.keepAlive) process.exit(0);
 
 // --keep-alive: the firewall's decision log lives in memory, so it stays visible on the
 // panel only while the firewall runs. Keep the servers up until Ctrl+C.
 finished = true;
-say(`Sunucular açık kalıyor (firewall ${FIREWALL_URL}, demo-sites :3000) — panel: ${PANEL_URL}`);
-console.log(styleText('gray', '  Kapatmak için Ctrl+C. Sunucu çıktıları: logs/'));
+say(`Servers stay up (firewall ${FIREWALL_URL}, demo-sites :3000) — panel: ${PANEL_URL}`);
+console.log(styleText('gray', '  Press Ctrl+C to stop. Server output: logs/'));
 const watch = setInterval(() => {
   for (const [name, c] of [['firewall', fw.child], ['demo-sites', sites.child]] as const) {
     if (exited.has(c)) {
-      console.error(styleText('red', `  ${name} beklenmedik şekilde kapandı — logs/${name}.log`));
+      console.error(styleText('red', `  ${name} exited unexpectedly — logs/${name}.log`));
       process.exit(1);
     }
   }

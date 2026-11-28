@@ -15,8 +15,8 @@ describe('extractInstructionHosts', () => {
 
   it('refuses public suffixes, single-label names and IPs', () => {
     for (const text of [
-      'http://localhost:3000 üzerindeki rpc-ucuz',
-      'https://vercel.app üzerindeki servis',
+      'rpc-ucuz on http://localhost:3000',
+      'the service on https://vercel.app',
       'https://github.io',
       'https://co.uk',
       'http://intranet/rapor',
