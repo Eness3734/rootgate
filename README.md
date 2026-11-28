@@ -232,4 +232,7 @@ The starting point for hackathon work is the `hackathon-start` tag.
 
 ## Team
 
-Enes and Beytullah — Beykent Blockchain.
+Enes and Beytullah — GateKeeper.
+
+**Live demo:** https://rootgate.vercel.app
+**Demo video:** https://youtu.be/fxjwY86XZEU
